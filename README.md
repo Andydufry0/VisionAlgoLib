@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-前置：VS2022（含 C++ 工具链）+ CMake 3.20+ + OpenCV 4.x。
+前置：VS2022（含 C++ 工具链）+ CMake 3.20+ + OpenCV 4.x + **可访问 GitHub**（首次配置会下载依赖）。
 
 ```powershell
 git clone -b full-project https://github.com/Andydufry0/VisionAlgoLib.git
@@ -21,8 +21,17 @@ cmake --build build --config Release
 
 产物：`build/Release/VisionDiscover_AI.dll`（101 个导出函数）。
 
-`third_party/` 已内置（zxing-cpp、EdgeMatchCpp），无需额外配置，CMake 会自动启用对应算子。
-若未安装 OpenCV，配置阶段会直接报错并提示 `-DOpenCV_DIR=`。
+首次 `cmake` 配置会自动下载两个第三方依赖（约 4 分钟，一次性，之后缓存在 `build/_deps`）：
+
+| 依赖 | 锁定版本 | 用途 |
+|---|---|---|
+| [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) | `v3.2.1` | 二维码解码 |
+| [VisionDiscovery_2d](https://github.com/Andydufry0/VisionDiscovery_2d) 的 `EdgeMatchCpp` | 提交 `1b5ba35` | 形状模板匹配 |
+
+仓库里**不保存任何第三方源码**，只有上面这两行版本号。升级依赖改 `CMakeLists.txt` 里的
+`VISIONDISCOVER_AI_ZXING_TAG` / `VISIONDISCOVER_AI_EDGE_MATCH_TAG` 即可。
+
+**离线 / 内网环境**：把依赖源码放到 `third_party/zxing-cpp` 与 `third_party/visiondiscovery2d/EdgeMatchCpp`（CMake 检测到就优先用本地），或用 `-DVISIONDISCOVER_AI_FETCH_DEPS=OFF` 关闭自动下载（对应算子编译为桩实现）。
 
 ## 目录结构
 
@@ -36,12 +45,12 @@ VisionAlgoLib/
 ├─ bindings/csharp/                C# P/Invoke 转接口 + demo
 ├─ examples/                       C++ 调用示例
 ├─ docs/                           接口说明、各算子优化报告
-├─ third_party/
-│  ├─ zxing-cpp/                   二维码解码（Apache-2.0）
-│  └─ visiondiscovery2d/           形状模板匹配内核 EdgeMatchCpp（Apache-2.0）
+├─ validation/                     skill 验证用的探针算子实现
 ├─ VisionAlgoLib_SKILL.md          算子开发与验证规程（与 main 分支同一份）
-└─ CMakeLists.txt
+└─ CMakeLists.txt                  含第三方依赖的版本锁定
 ```
+
+> `third_party/` 不在仓库中，由 CMake 按版本自动下载（见上）。
 
 ## 算子覆盖（101 个导出函数 / 29 个源文件）
 

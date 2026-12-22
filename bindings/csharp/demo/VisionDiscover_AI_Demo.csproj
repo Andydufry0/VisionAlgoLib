@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VisionDiscover_AI_Demo</AssemblyName>
+    <RootNamespace>VisionDiscover_AI.Demo</RootNamespace>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 转接口与示例共用一个源文件, 避免复制维护 -->
+    <Compile Include="..\VisionDiscover_AI.cs" Link="VisionDiscover_AI.cs" />
+  </ItemGroup>
+
+</Project>

@@ -2,7 +2,7 @@
 
 工业 2D 机器视觉**算子开发与验证规程**（skill），供智能体按固定流程从零实现工业级算子。
 
-> 本仓库的主体就是这个 skill。**完整可编译的参考实现（101 个算子）在 [`full-project` 分支](../../tree/full-project)**。
+> 本仓库的主体就是这个 skill。**`main` 只保留 Python 版规程；C++ 版规程与完整可编译的参考实现（101 个算子）都在 [`full-project` 分支](../../tree/full-project)**。
 
 ## 这是什么
 
@@ -18,12 +18,13 @@
 
 ## 怎么用
 
-本仓库提供**两份 skill**，按运行环境选择：
+`main` 分支提供 **Python 版 skill**：
 
 | 文件 | 适用环境 | 流程 |
 |---|---|---|
-| [VisionAlgoLib_SKILL.md](VisionAlgoLib_SKILL.md) | 有 C++ 编译环境（VS2022 + CMake + OpenCV） | 直接用 C++ 实现算子，三层测试 + 性能 + 暴力测试一次到位 |
 | [VisionAlgoLib-Py_SKILL.md](VisionAlgoLib-Py_SKILL.md) | **只有 Python + OpenCV**（如 Google Gemini 网页版、在线沙箱） | 先用 Python 完成编写/改错/测试/优化，通过门禁 G1~G7 后，再按映射表转成 C++ 交付 |
+
+**C++ 版 skill（`VisionAlgoLib_SKILL.md`）随源代码一起放在 [`full-project` 分支](../../tree/full-project)**，适用于有 C++ 编译环境（VS2022 + CMake + OpenCV）的场景：直接用 C++ 实现算子，三层测试 + 性能 + 暴力测试一次到位。
 
 把对应文件的全文喂给智能体（放进 skills 目录，或作为附件/粘贴），即可按其流程执行。
 
@@ -31,9 +32,9 @@
 
 ## 两份 skill 的区别
 
-`VisionAlgoLib_SKILL.md` 假定手上有编译器，所以优化手段以「profile → 改 C++ 写法」为主（行指针、SIMD、并行分块）。
+`VisionAlgoLib_SKILL.md`（`full-project` 分支）假定手上有编译器，所以优化手段以「profile → 改 C++ 写法」为主（行指针、SIMD、并行分块）。
 
-`VisionAlgoLib-Py_SKILL.md` 假定没有编译器，因此规定：
+`VisionAlgoLib-Py_SKILL.md`（本分支）假定没有编译器，因此规定：
 
 - **一切验证都在 Python 里完成**——写代码、改代码、跑测试、profile、优化、回归，全部在沙箱内迭代到达标；
 - 门禁 **G1~G7**（三层测试全绿、精度达档、性能达标、暴力测试通过、无内存增长、稳定性零漂移、参数与基准已冻结）全过，才允许转 C++；
@@ -43,7 +44,7 @@
 
 ## 参考实现
 
-`full-project` 分支包含 101 个 C ABI 算子的完整实现（边缘、卡尺、Blob、阈值、模板匹配、2D 变换、OCR、二维码），克隆后只需安装 OpenCV 即可编译：
+`full-project` 分支包含 101 个 C ABI 算子的完整实现（边缘、卡尺、Blob、阈值、模板匹配、2D 变换、OCR、二维码），以及 C++ 版 skill `VisionAlgoLib_SKILL.md`；克隆后只需安装 OpenCV 即可编译：
 
 ```powershell
 git clone -b full-project https://github.com/Andydufry0/VisionAlgoLib.git
@@ -72,6 +73,7 @@ skill 不是一次写成的，而是「写算子 → 暴露缺口 → 回写条�
 ```
 VisionAlgoLib/
 ├─ README.md                       本文件
-├─ VisionAlgoLib_SKILL.md          C++ 版规程（有编译器时用）
 └─ VisionAlgoLib-Py_SKILL.md       Python 版规程（只有 Python 环境时用，达标后转 C++）
 ```
+
+C++ 版规程 `VisionAlgoLib_SKILL.md` 已随源代码移到 [`full-project` 分支](../../tree/full-project)。

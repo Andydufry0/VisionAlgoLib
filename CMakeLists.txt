@@ -54,10 +54,20 @@ endif()
 
 # ---- 可选第三方依赖: ZXing-C++ (二维码识别, 编译为静态库链接进 DLL) ----
 # 源码位于 third_party/zxing-cpp; 未检测到时 VisionDiscover_AI_qr_zxing.cpp 以桩实现编译 (VISIONDISCOVER_AI_HAVE_ZXING 不定义)。
+# ---- 第三方依赖: 只在这里锁版本号，源码不进仓库 ----
+# 策略: third_party/ 下若已有源码则直接用(离线可用)；没有则按下面锁定的 tag/提交号
+#       用 FetchContent 下载到 build/_deps，仓库不保存第三方源码。
+# 关闭自动下载: -DVISIONDISCOVER_AI_FETCH_DEPS=OFF (对应算子按桩实现编译)
+include(FetchContent)
+option(VISIONDISCOVER_AI_FETCH_DEPS "第三方源码缺失时用 FetchContent 自动下载" ON)
+
+# ---- ZXing-C++ (二维码识别, 静态库链接进 DLL) ----
 option(VISIONDISCOVER_AI_ENABLE_ZXING_QR "Enable ZXing QR operator" ON)
-set(VISIONDISCOVER_AI_ZXING_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zxing-cpp" CACHE PATH "ZXing-C++ 源码目录")
+set(VISIONDISCOVER_AI_ZXING_TAG "v3.2.1" CACHE STRING "zxing-cpp 版本标签 (FetchContent 用)")
+set(VISIONDISCOVER_AI_ZXING_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zxing-cpp"
+    CACHE PATH "ZXing-C++ 本地源码目录 (可选, 存在则优先使用)")
 set(VISIONDISCOVER_AI_HAVE_ZXING OFF)
-if(VISIONDISCOVER_AI_ENABLE_ZXING_QR AND EXISTS "${VISIONDISCOVER_AI_ZXING_DIR}/CMakeLists.txt")
+if(VISIONDISCOVER_AI_ENABLE_ZXING_QR)
   set(ZXING_READERS ON CACHE BOOL "" FORCE)
   set(ZXING_WRITERS OFF CACHE STRING "" FORCE)
   set(ZXING_C_API OFF CACHE BOOL "" FORCE)
@@ -67,28 +77,73 @@ if(VISIONDISCOVER_AI_ENABLE_ZXING_QR AND EXISTS "${VISIONDISCOVER_AI_ZXING_DIR}/
   set(ZXING_PYTHON_MODULE OFF CACHE BOOL "" FORCE)
   # 关闭 ZXing 的预编译头: 工程路径含非 ASCII 字符时, MSVC PCH 会触发 C4828/MSB8084
   set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
-  add_subdirectory("${VISIONDISCOVER_AI_ZXING_DIR}" "${CMAKE_BINARY_DIR}/zxing-cpp" EXCLUDE_FROM_ALL)
-  # ZXing 主分支使用 std::ranges 等 C++20 特性; 仅该目标提升到 C++20, SDK 其余保持 C++17
-  set_target_properties(ZXing PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON FOLDER "ThirdParty")
-  set(VISIONDISCOVER_AI_HAVE_ZXING ON)
-  message(STATUS "ZXing-QR: ENABLED (${VISIONDISCOVER_AI_ZXING_DIR})")
-else()
-  message(STATUS "ZXing-QR: DISABLED (未找到 third_party/zxing-cpp, 二维码算子以桩实现编译)")
+
+  if(EXISTS "${VISIONDISCOVER_AI_ZXING_DIR}/CMakeLists.txt")
+    add_subdirectory("${VISIONDISCOVER_AI_ZXING_DIR}" "${CMAKE_BINARY_DIR}/zxing-cpp" EXCLUDE_FROM_ALL)
+    set(_zxing_from "本地源码 ${VISIONDISCOVER_AI_ZXING_DIR}")
+  elseif(VISIONDISCOVER_AI_FETCH_DEPS)
+    FetchContent_Declare(zxing_cpp
+      GIT_REPOSITORY https://github.com/zxing-cpp/zxing-cpp.git
+      GIT_TAG        ${VISIONDISCOVER_AI_ZXING_TAG}
+      GIT_SHALLOW    TRUE)
+    FetchContent_GetProperties(zxing_cpp)
+    if(NOT zxing_cpp_POPULATED)
+      message(STATUS "ZXing-QR: 正在获取 zxing-cpp ${VISIONDISCOVER_AI_ZXING_TAG} ...")
+      FetchContent_Populate(zxing_cpp)
+    endif()
+    add_subdirectory("${zxing_cpp_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/zxing-cpp" EXCLUDE_FROM_ALL)
+    set(_zxing_from "FetchContent ${VISIONDISCOVER_AI_ZXING_TAG}")
+  else()
+    set(_zxing_from "")
+  endif()
+
+  if(_zxing_from)
+    # ZXing 主分支使用 std::ranges 等 C++20 特性; 仅该目标提升到 C++20, SDK 其余保持 C++17
+    set_target_properties(ZXing PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON FOLDER "ThirdParty")
+    set(VISIONDISCOVER_AI_HAVE_ZXING ON)
+    message(STATUS "ZXing-QR: ENABLED (${_zxing_from})")
+  else()
+    message(STATUS "ZXing-QR: DISABLED (未找到源码且未开启自动下载, 二维码算子以桩实现编译)")
+  endif()
 endif()
 
 # ---- 可选第三方依赖: VisionDiscovery_2d / EdgeMatchCpp (边缘模板匹配) ----
 # 源码位于 third_party/visiondiscovery2d/EdgeMatchCpp; 未检测到时 VisionDiscover_AI_shape_match.cpp 以桩实现编译。
+# ---- EdgeMatchCpp (边缘模板匹配, 来自 VisionDiscovery_2d 仓库) ----
 option(VISIONDISCOVER_AI_ENABLE_EDGE_MATCH "Enable edge template matching operator" ON)
+# 锁定提交号而非分支名: 分支会漂移, 提交号保证任何人任何时候编译出的代码一致
+set(VISIONDISCOVER_AI_EDGE_MATCH_TAG "1b5ba3573a76885390ab6fd8d05e667038e19b14"
+    CACHE STRING "VisionDiscovery_2d 提交号/标签 (FetchContent 用)")
 set(VISIONDISCOVER_AI_EDGE_MATCH_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/visiondiscovery2d/EdgeMatchCpp"
-    CACHE PATH "EdgeMatchCpp 源码目录")
+    CACHE PATH "EdgeMatchCpp 本地源码目录 (可选, 存在则优先使用)")
 set(VISIONDISCOVER_AI_HAVE_EDGE_MATCH OFF)
-if(VISIONDISCOVER_AI_ENABLE_EDGE_MATCH AND EXISTS "${VISIONDISCOVER_AI_EDGE_MATCH_DIR}/CMakeLists.txt")
-  add_subdirectory("${VISIONDISCOVER_AI_EDGE_MATCH_DIR}" "${CMAKE_BINARY_DIR}/edge_match" EXCLUDE_FROM_ALL)
-  set_target_properties(edge_match PROPERTIES FOLDER "ThirdParty")
-  set(VISIONDISCOVER_AI_HAVE_EDGE_MATCH ON)
-  message(STATUS "EdgeMatch: ENABLED (${VISIONDISCOVER_AI_EDGE_MATCH_DIR})")
-else()
-  message(STATUS "EdgeMatch: DISABLED (未找到 EdgeMatchCpp, 模板匹配算子以桩实现编译)")
+if(VISIONDISCOVER_AI_ENABLE_EDGE_MATCH)
+  if(EXISTS "${VISIONDISCOVER_AI_EDGE_MATCH_DIR}/CMakeLists.txt")
+    add_subdirectory("${VISIONDISCOVER_AI_EDGE_MATCH_DIR}" "${CMAKE_BINARY_DIR}/edge_match" EXCLUDE_FROM_ALL)
+    set(_em_from "本地源码 ${VISIONDISCOVER_AI_EDGE_MATCH_DIR}")
+  elseif(VISIONDISCOVER_AI_FETCH_DEPS)
+    FetchContent_Declare(edge_match_cpp
+      GIT_REPOSITORY https://github.com/Andydufry0/VisionDiscovery_2d.git
+      GIT_TAG        ${VISIONDISCOVER_AI_EDGE_MATCH_TAG}
+      GIT_SHALLOW    TRUE)
+    FetchContent_GetProperties(edge_match_cpp)
+    if(NOT edge_match_cpp_POPULATED)
+      message(STATUS "EdgeMatch: 正在获取 VisionDiscovery_2d ${VISIONDISCOVER_AI_EDGE_MATCH_TAG} ...")
+      FetchContent_Populate(edge_match_cpp)
+    endif()
+    add_subdirectory("${edge_match_cpp_SOURCE_DIR}/EdgeMatchCpp" "${CMAKE_BINARY_DIR}/edge_match" EXCLUDE_FROM_ALL)
+    set(_em_from "FetchContent ${VISIONDISCOVER_AI_EDGE_MATCH_TAG}")
+  else()
+    set(_em_from "")
+  endif()
+
+  if(_em_from)
+    set_target_properties(edge_match PROPERTIES FOLDER "ThirdParty")
+    set(VISIONDISCOVER_AI_HAVE_EDGE_MATCH ON)
+    message(STATUS "EdgeMatch: ENABLED (${_em_from})")
+  else()
+    message(STATUS "EdgeMatch: DISABLED (未找到源码且未开启自动下载, 模板匹配算子以桩实现编译)")
+  endif()
 endif()
 
 set(VISIONDISCOVER_AI_ROOT ${CMAKE_CURRENT_SOURCE_DIR})

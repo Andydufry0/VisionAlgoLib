@@ -9,6 +9,7 @@
 #include <memory>
 #include <algorithm>
 #include <climits>
+#include <vector>
 
 namespace {
 /* 圆盘结构元: 像素中心到中心距离 <= radius, 核尺寸取紧致包围 (减少膨胀遍历开销) */
@@ -68,13 +69,26 @@ int morphology_op(VISIONDISCOVER_AI_REG region, int mh, int mw, double radius, b
         cv::Mat kernel = use_circle ? disk_kernel(radius) : rect_kernel(mh, mw);
         std::unique_ptr<VISIONDISCOVER_AI_Region_> res(new VISIONDISCOVER_AI_Region_());
         res->items.reserve(region->items.size());
-        for (const VISIONDISCOVER_AI_RegionItem& it : region->items) {
-            if (it.mask.empty()) continue;
-            VISIONDISCOVER_AI_RegionItem o;
-            if (op == 0) erode_region(it, kernel, o);
-            else dilate_region(it, kernel, o);
-            if (!o.mask.empty()) res->items.push_back(std::move(o));
+        /* 多区域元组: 按元素并行形态学 (各区域掩码独立, 结果按原索引顺序收集) */
+        std::vector<int> valid;
+        valid.reserve(region->items.size());
+        for (int i = 0; i < static_cast<int>(region->items.size()); ++i)
+            if (!region->items[i].mask.empty()) valid.push_back(i);
+        std::vector<VISIONDISCOVER_AI_RegionItem> outs(valid.size());
+        auto work = [&](int k) {
+            const VISIONDISCOVER_AI_RegionItem& it = region->items[valid[k]];
+            if (op == 0) erode_region(it, kernel, outs[k]);
+            else dilate_region(it, kernel, outs[k]);
+        };
+        if (valid.size() <= 1) {
+            for (int k = 0; k < static_cast<int>(valid.size()); ++k) work(k);
+        } else {
+            cv::parallel_for_(cv::Range(0, static_cast<int>(valid.size())), [&](const cv::Range& rg) {
+                for (int k = rg.start; k < rg.end; ++k) work(k);
+            });
         }
+        for (auto& o : outs)
+            if (!o.mask.empty()) res->items.push_back(std::move(o));
         *out = res.release();
         return VISIONDISCOVER_AI_OK;
     }

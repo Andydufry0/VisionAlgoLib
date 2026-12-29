@@ -7,6 +7,8 @@
  */
 #include "VisionDiscover_AI_core.h"
 #include <cmath>
+#include <vector>
+#include <algorithm>
 
 VISIONDISCOVER_AI_API int VisionDiscover_AI_img_mean(VISIONDISCOVER_AI_IMG img, int mask_width, int mask_height, VISIONDISCOVER_AI_IMG* out) {
     VISIONDISCOVER_AI_REQUIRE_NOT_NULL(img);
@@ -33,39 +35,29 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_mean(VISIONDISCOVER_AI_IMG img, 
             return VISIONDISCOVER_AI_OK;
         }
 
-        /* CV_16S: 积分图 (窗口完全在图像内) + mirrored 边界逐点求和, half-away 舍入 */
-        cv::Mat integral;
-        cv::integral(src, integral, CV_64F); /* (h+1)x(w+1) */
-        auto reflect_idx = [](int i, int n) {
-            if (n == 1) return 0;
-            int period = 2 * n - 2;
-            i = ((i % period) + period) % period;
-            return i < n ? i : period - i;
-        };
+        /* CV_16S: 窗口和最大 15*15*32767≈7.4e6 适合 CV_32S 精确累加。
+         * 性能: OpenCV 向量化 boxFilter 直接求整型和 (BORDER_REFLECT_101 与镜像索引一致),
+         * 再逐行并行做 half-away-from-zero 舍入; 整数和与积分图逐位一致, 输出逐位相同。 */
+        cv::Mat sum;
+        cv::boxFilter(src, sum, CV_32S, cv::Size(mask_width, mask_height),
+                      cv::Point(-1, -1), false, cv::BORDER_REFLECT_101);
         const double area = static_cast<double>(mask_width) * mask_height;
-        const int halfW = mask_width / 2, halfH = mask_height / 2;
-        const double* ip = integral.ptr<double>();
-        const int iw = integral.cols;
-        auto window_sum = [&](int r, int c) -> double {
-            if (r - halfH >= 0 && r + halfH < h && c - halfW >= 0 && c + halfW < w) {
-                const double* p1 = ip + (r + halfH + 1) * iw;
-                const double* p0 = ip + (r - halfH) * iw;
-                return (p1[c + halfW + 1] - p0[c + halfW + 1] - p1[c - halfW] + p0[c - halfW]);
-            }
-            /* 跨界: mirrored 逐点求和 */
-            double s = 0;
-            for (int i = -halfH; i <= halfH; ++i) {
-                const int rr = reflect_idx(r + i, h);
-                const short* rp = src.ptr<short>(rr);
-                for (int j = -halfW; j <= halfW; ++j)
-                    s += rp[reflect_idx(c + j, w)];
-            }
-            return s;
-        };
-        short* dp = dst.ptr<short>();
-        for (int r = 0; r < h; ++r)
-            for (int c = 0; c < w; ++c)
-                dp[r * w + c] = cv::saturate_cast<short>(static_cast<int>(std::floor(window_sum(r, c) / area + 0.5)));
+        if ((mask_width * mask_height) & 1) {
+            /* 奇数面积: s/area 不可能恰为 .5, 最近整数舍入与 floor(s/area+0.5) 逐位一致;
+             * OpenCV convertTo 带缩放向量化完成, 避免逐像素 double 除法/floor */
+            sum.convertTo(dst, CV_16S, 1.0 / area);
+        } else {
+            cv::parallel_for_(cv::Range(0, h), [&](const cv::Range& rg) {
+                for (int r = rg.start; r < rg.end; ++r) {
+                    const int* srow = sum.ptr<int>(r);
+                    short* drow = dst.ptr<short>(r);
+                    for (int c = 0; c < w; ++c) {
+                        const double s = static_cast<double>(srow[c]);
+                        drow[c] = cv::saturate_cast<short>(static_cast<int>(std::floor(s / area + 0.5)));
+                    }
+                }
+            });
+        }
         *out = new VISIONDISCOVER_AI_Image_{ dst };
         return VISIONDISCOVER_AI_OK;
     }

@@ -21,7 +21,11 @@ bool feature_value(const VISIONDISCOVER_AI_RegionItem& it, const char* feature, 
         v = 0;
         return true; /* 空区域特征为 0, 永不入选 */
     }
-    if (dd::str_eq(feature, "area")) { v = cv::countNonZero(it.mask); return true; }
+    /* 性能: 所有逐像素特征只在非零包围盒内统计 (bbox 外恒为 0, 不改变计数/矩和/最大值) */
+    const int br0 = row1 - it.r0, bc0 = col1 - it.c0;
+    const int br1 = row2 - it.r0, bc1 = col2 - it.c0;
+    const cv::Mat sub = it.mask(cv::Rect(bc0, br0, bc1 - bc0 + 1, br1 - br0 + 1));
+    if (dd::str_eq(feature, "area")) { v = cv::countNonZero(sub); return true; }
     if (dd::str_eq(feature, "width"))  { v = col2 - col1 + 1; return true; }
     if (dd::str_eq(feature, "height")) { v = row2 - row1 + 1; return true; }
     if (dd::str_eq(feature, "row1"))  { v = row1; return true; }
@@ -32,14 +36,15 @@ bool feature_value(const VISIONDISCOVER_AI_RegionItem& it, const char* feature, 
     if (dd::str_eq(feature, "column")) { v = (col1 + col2) / 2.0; return true; }
     if (dd::str_eq(feature, "ra") || dd::str_eq(feature, "rb")) {
         /* 二阶中心矩特征值 -> 惯性椭圆半轴 */
-        const double area = cv::countNonZero(it.mask);
+        const double area = cv::countNonZero(sub);
         if (area <= 0) { v = 0; return true; }
         double sr = 0, sc = 0, srr = 0, scc = 0, src_ = 0;
-        for (int r = 0; r < it.mask.rows; ++r) {
+        for (int r = br0; r <= br1; ++r) {
             const uchar* p = it.mask.ptr<uchar>(r);
-            for (int c = 0; c < it.mask.cols; ++c) {
+            const double gr = static_cast<double>(it.r0 + r);
+            for (int c = bc0; c <= bc1; ++c) {
                 if (p[c]) {
-                    const double gr = it.r0 + r, gc = it.c0 + c;
+                    const double gc = static_cast<double>(it.c0 + c);
                     sr += gr; sc += gc;
                     srr += gr * gr; scc += gc * gc; src_ += gr * gc;
                 }
@@ -57,25 +62,37 @@ bool feature_value(const VISIONDISCOVER_AI_RegionItem& it, const char* feature, 
         return true;
     }
     if (dd::str_eq(feature, "circularity")) {
-        const double area = cv::countNonZero(it.mask);
+        const double area = cv::countNonZero(sub);
         if (area <= 0) { v = 0; return true; }
-        /* Rout: 质心到区域像素最大距离 */
-        cv::Moments mo = cv::moments(it.mask, false);
-        const double cr = it.r0 + (mo.m01 / mo.m00);
-        const double cc = it.c0 + (mo.m10 / mo.m00);
-        double rout = 0;
-        for (int r = 0; r < it.mask.rows; ++r) {
+        double sr = 0, sc = 0;
+        long long cnt = 0;
+        for (int r = br0; r <= br1; ++r) {
             const uchar* p = it.mask.ptr<uchar>(r);
-            for (int c = 0; c < it.mask.cols; ++c) {
+            const double gr = static_cast<double>(r);
+            for (int c = bc0; c <= bc1; ++c) {
+                if (p[c]) { ++cnt; sr += gr; sc += static_cast<double>(c); }
+            }
+        }
+        if (cnt <= 0) { v = 0; return true; }
+        const double m00 = 255.0 * static_cast<double>(cnt);
+        const double cr = it.r0 + (255.0 * sr) / m00;
+        const double cc = it.c0 + (255.0 * sc) / m00;
+        double rout2 = 0;
+        for (int r = br0; r <= br1; ++r) {
+            const uchar* p = it.mask.ptr<uchar>(r);
+            for (int c = bc0; c <= bc1; ++c) {
                 if (p[c]) {
                     const double dr = it.r0 + r - cr, dcl = it.c0 + c - cc;
-                    rout = std::max(rout, std::sqrt(dr * dr + dcl * dcl));
+                    const double d2 = dr * dr + dcl * dcl;
+                    if (d2 > rout2) rout2 = d2;
                 }
             }
         }
-        /* Rin: 距离变换最大值 */
-        cv::Mat dt;
-        cv::distanceTransform(it.mask, dt, cv::DIST_L2, cv::DIST_MASK_5);
+        const double rout = std::sqrt(rout2);
+        /* Rin: 距离变换最大值 (包围盒裁剪 + 1 像素零边, 与整幅画布距离值一致) */
+        cv::Mat pad, dt;
+        cv::copyMakeBorder(sub, pad, 1, 1, 1, 1, cv::BORDER_CONSTANT, cv::Scalar(0));
+        cv::distanceTransform(pad, dt, cv::DIST_L2, cv::DIST_MASK_5);
         double rin = 0;
         cv::minMaxLoc(dt, nullptr, &rin, nullptr, nullptr);
         const double rmax = std::max(rin, rout);

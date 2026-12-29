@@ -13,16 +13,62 @@
  * 距离/坐标单位: 像素; 角度: 弧度。
  */
 #include "VisionDiscover_AI_core.h"
+#include <opencv2/imgproc.hpp>
 #include <cmath>
 #include <algorithm>
 
 namespace {
 
-int interp_flag(int interp) { return interp; } /* 0=nn 1=bilinear */
+int interp_flag(int interp) { return interp; } /* 0=nn 1=bilinear 2=bicubic */
 
-/* 提取测量轮廓 profile (长度 n1), n1 = 2*floor(L1)+1 */
-void extract_profile(const cv::Mat& img, const VISIONDISCOVER_AI_Caliper_& m,
-                     std::vector<double>& profile) {
+/* bicubic 轮廓采样: 用 OpenCV remap 对采样网格做三次插值, 再按列求平均 */
+void extract_profile_bicubic(const cv::Mat& img, const VISIONDISCOVER_AI_Caliper_& m,
+                             std::vector<double>& profile) {
+    const int L1 = static_cast<int>(std::floor(m.length1));
+    const int L2 = static_cast<int>(std::floor(m.length2));
+    const int n1 = 2 * L1 + 1, n2 = 2 * L2 + 1;
+    profile.assign(n1, 0.0);
+    const double ur = std::sin(m.phi), uc = std::cos(m.phi);
+    const double vr = std::cos(m.phi), vc = -std::sin(m.phi);
+    const int w = img.cols, h = img.rows;
+    cv::Mat mapx(n2, n1, CV_32F), mapy(n2, n1, CV_32F), valid(n2, n1, CV_8U, cv::Scalar(0));
+    for (int k = 0; k < n1; ++k) {
+        const int s = k - L1;
+        const double base_r = m.row + s * ur;
+        const double base_c = m.col + s * uc;
+        for (int j = 0; j < n2; ++j) {
+            const int t = j - L2;
+            const double pr = base_r + t * vr;
+            const double pc = base_c + t * vc;
+            if (pr < -0.5 || pr > h - 0.5 || pc < -0.5 || pc > w - 0.5) continue;
+            mapx.at<float>(j, k) = static_cast<float>(pc);
+            mapy.at<float>(j, k) = static_cast<float>(pr);
+            valid.at<uchar>(j, k) = 1;
+        }
+    }
+    cv::Mat samp;
+    cv::remap(img, samp, mapx, mapy, cv::INTER_CUBIC, cv::BORDER_REPLICATE);
+    cv::Mat sampf;
+    samp.convertTo(sampf, CV_32F);
+    for (int k = 0; k < n1; ++k) {
+        double sum = 0;
+        int cnt = 0;
+        for (int j = 0; j < n2; ++j) {
+            if (valid.at<uchar>(j, k)) {
+                sum += static_cast<double>(sampf.at<float>(j, k));
+                ++cnt;
+            }
+        }
+        profile[k] = (cnt > 0) ? sum / cnt : 0.0;
+    }
+}
+
+/* 提取测量轮廓 profile (长度 n1), n1 = 2*floor(L1)+1
+ * 性能: 深度分发提到循环外 (模板特化), 行指针直接寻址, 省掉每采样点 4 次 switch 与
+ * Mat::at 调度; 采样坐标与双线性加权次序保持原表达式 (逐位一致)。 */
+template <typename T>
+void extract_profile_typed(const cv::Mat& img, const VISIONDISCOVER_AI_Caliper_& m,
+                           std::vector<double>& profile) {
     const int L1 = static_cast<int>(std::floor(m.length1));
     const int L2 = static_cast<int>(std::floor(m.length2));
     const int n1 = 2 * L1 + 1;
@@ -35,22 +81,17 @@ void extract_profile(const cv::Mat& img, const VISIONDISCOVER_AI_Caliper_& m,
         /* 最近邻 */
         for (int k = 0; k < n1; ++k) {
             const int s = k - L1;
+            const double base_r = m.row + s * ur;
+            const double base_c = m.col + s * uc;
             double sum = 0;
             int cnt = 0;
             for (int j = 0; j < n2; ++j) {
                 const int t = j - L2;
-                const double pr = m.row + s * ur + t * vr;
-                const double pc = m.col + s * uc + t * vc;
+                const double pr = base_r + t * vr;
+                const double pc = base_c + t * vc;
                 const int ir = dd::iround(pr), ic = dd::iround(pc);
                 if (ir < 0 || ir >= h || ic < 0 || ic >= w) continue;
-                double v;
-                switch (img.depth()) {
-                case CV_8U:  v = img.at<uchar>(ir, ic); break;
-                case CV_16U: v = img.at<ushort>(ir, ic); break;
-                case CV_16S: v = img.at<short>(ir, ic); break;
-                default:     v = img.at<float>(ir, ic); break;
-                }
-                sum += v;
+                sum += static_cast<double>(img.ptr<T>(ir)[ic]);
                 ++cnt;
             }
             profile[k] = (cnt > 0) ? sum / cnt : 0.0;
@@ -59,33 +100,44 @@ void extract_profile(const cv::Mat& img, const VISIONDISCOVER_AI_Caliper_& m,
         /* 双线性 */
         for (int k = 0; k < n1; ++k) {
             const int s = k - L1;
+            const double base_r = m.row + s * ur;
+            const double base_c = m.col + s * uc;
             double sum = 0;
             int cnt = 0;
             for (int j = 0; j < n2; ++j) {
                 const int t = j - L2;
-                const double pr = m.row + s * ur + t * vr;
-                const double pc = m.col + s * uc + t * vc;
+                const double pr = base_r + t * vr;
+                const double pc = base_c + t * vc;
                 if (pr < -0.5 || pr > h - 0.5 || pc < -0.5 || pc > w - 0.5) continue;
                 const int r0 = static_cast<int>(std::floor(pr));
                 const int c0 = static_cast<int>(std::floor(pc));
                 const int r1 = std::min(r0 + 1, h - 1), c1 = std::min(c0 + 1, w - 1);
                 const int rr = std::max(r0, 0), cc = std::max(c0, 0);
                 const double fr = pr - r0, fc = pc - c0;
-                auto px = [&](int r, int c) -> double {
-                    switch (img.depth()) {
-                    case CV_8U:  return img.at<uchar>(r, c);
-                    case CV_16U: return img.at<ushort>(r, c);
-                    case CV_16S: return img.at<short>(r, c);
-                    default:     return img.at<float>(r, c);
-                    }
-                };
-                const double v = px(rr, cc) * (1 - fr) * (1 - fc) + px(rr, c1) * (1 - fr) * fc +
-                                 px(r1, cc) * fr * (1 - fc) + px(r1, c1) * fr * fc;
+                const T* row0 = img.ptr<T>(rr);
+                const T* row1 = img.ptr<T>(r1);
+                const double p00 = static_cast<double>(row0[cc]);
+                const double p01 = static_cast<double>(row0[c1]);
+                const double p10 = static_cast<double>(row1[cc]);
+                const double p11 = static_cast<double>(row1[c1]);
+                const double v = p00 * (1 - fr) * (1 - fc) + p01 * (1 - fr) * fc +
+                                 p10 * fr * (1 - fc) + p11 * fr * fc;
                 sum += v;
                 ++cnt;
             }
             profile[k] = (cnt > 0) ? sum / cnt : 0.0;
         }
+    }
+}
+
+void extract_profile(const cv::Mat& img, const VISIONDISCOVER_AI_Caliper_& m,
+                     std::vector<double>& profile) {
+    if (m.interp == 2) { extract_profile_bicubic(img, m, profile); return; }
+    switch (img.depth()) {
+    case CV_8U:  extract_profile_typed<uchar>(img, m, profile); break;
+    case CV_16U: extract_profile_typed<ushort>(img, m, profile); break;
+    case CV_16S: extract_profile_typed<short>(img, m, profile); break;
+    default:     extract_profile_typed<float>(img, m, profile); break;
     }
 }
 
@@ -104,10 +156,16 @@ void smooth_profile(const std::vector<double>& in, double sigma, std::vector<dou
     }
     for (double& k : kernel) k /= sum;
     auto ref = [n](int i) { int p = 2 * n - 2; i = ((i % p) + p) % p; return i < n ? i : p - i; };
+    /* 性能: 内部点直接索引 (省去每抽头取模), 累加次序不变 (逐位一致) */
     for (int i = 0; i < n; ++i) {
         double acc = 0;
-        for (int k = -rad; k <= rad; ++k)
-            acc += in[ref(i + k)] * kernel[k + rad];
+        if (i - rad >= 0 && i + rad < n) {
+            for (int k = -rad; k <= rad; ++k)
+                acc += in[i + k] * kernel[k + rad];
+        } else {
+            for (int k = -rad; k <= rad; ++k)
+                acc += in[ref(i + k)] * kernel[k + rad];
+        }
         out[i] = acc;
     }
 }
@@ -129,7 +187,7 @@ void detect_edges(const std::vector<double>& prof, double threshold,
     for (int i = 1; i < n - 2; ++i) {
         const double a = d[i], b = d[i + 1];
         /* 用带符号导数判定极值: 正峰=极大, 负峰=极小。
-           原实现用 |d| 判定, 导数平台会被同时判成极大和极小, 同一位置输出两条边。 */
+           用中心差分符号判定极大/极小, 避免导数平台在同一位置输出两条边。 */
         const bool isMax = (a > d[i - 1] && a >= b && std::fabs(a) > threshold);
         const bool isMin = (a < d[i - 1] && a <= b && std::fabs(a) > threshold);
         if (!isMax && !isMin) continue;
@@ -182,8 +240,9 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_crt_cal_rrect(double row, double col
     int interp = -1;
     if (dd::str_eq(interpolation, "nearest_neighbor")) interp = 0;
     else if (dd::str_eq(interpolation, "bilinear")) interp = 1;
+    else if (dd::str_eq(interpolation, "bicubic")) interp = 2;
     else return dd::set_error(VISIONDISCOVER_AI_ERR_INVALID_PARAM,
-        "interpolation 仅支持 'nearest_neighbor'/'bilinear' ('bicubic' 暂未实现)");
+        "interpolation 仅支持 'nearest_neighbor'/'bilinear'/'bicubic'");
     try {
         /* 校验测量矩形完全位于图像内 (采样范围检查, 对齐 Halcon 约束) */
         const int L1 = static_cast<int>(std::floor(length1));

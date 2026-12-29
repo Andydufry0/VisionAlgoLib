@@ -8,6 +8,7 @@
 #include <memory>
 #include <algorithm>
 #include <climits>
+#include <vector>
 
 namespace {
 cv::Mat disk_kernel(double radius) {
@@ -91,12 +92,22 @@ int open_close_op(VISIONDISCOVER_AI_REG region, int mh, int mw, double radius, b
                                     : cv::Mat(mh, mw, CV_8UC1, cv::Scalar(255));
         std::unique_ptr<VISIONDISCOVER_AI_Region_> res(new VISIONDISCOVER_AI_Region_());
         res->items.reserve(region->items.size());
-        for (const VISIONDISCOVER_AI_RegionItem& it : region->items) {
-            if (it.mask.empty()) continue;
-            VISIONDISCOVER_AI_RegionItem o;
-            open_close(it, kernel, closing, o);
-            if (!o.mask.empty()) res->items.push_back(std::move(o));
+        /* 多区域元组: 按元素并行开/闭运算 (各区域掩码独立, 结果按原索引顺序收集) */
+        std::vector<int> valid;
+        valid.reserve(region->items.size());
+        for (int i = 0; i < static_cast<int>(region->items.size()); ++i)
+            if (!region->items[i].mask.empty()) valid.push_back(i);
+        std::vector<VISIONDISCOVER_AI_RegionItem> outs(valid.size());
+        auto work = [&](int k) { open_close(region->items[valid[k]], kernel, closing, outs[k]); };
+        if (valid.size() <= 1) {
+            for (int k = 0; k < static_cast<int>(valid.size()); ++k) work(k);
+        } else {
+            cv::parallel_for_(cv::Range(0, static_cast<int>(valid.size())), [&](const cv::Range& rg) {
+                for (int k = rg.start; k < rg.end; ++k) work(k);
+            });
         }
+        for (auto& o : outs)
+            if (!o.mask.empty()) res->items.push_back(std::move(o));
         *out = res.release();
         return VISIONDISCOVER_AI_OK;
     }

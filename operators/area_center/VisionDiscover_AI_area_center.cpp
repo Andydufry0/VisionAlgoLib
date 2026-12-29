@@ -19,7 +19,7 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_cal_ac(VISIONDISCOVER_AI_REG reg
     *out_count = n;
     if (capacity == 0 && areas == nullptr && rows == nullptr && cols == nullptr) return VISIONDISCOVER_AI_OK;
     VISIONDISCOVER_AI_REQUIRE(capacity >= n, VISIONDISCOVER_AI_ERR_CAPACITY_TOO_SMALL, "输出缓冲区容量不足, 先调用 VisionDiscover_AI_reg_obj_cnt");
-    /* 安全: capacity>0 且将写入输出时逐个校验输出指针 (原实现 areas=null 直接写 → 崩溃) */
+    /* 安全: capacity>0 且将写入输出时逐个校验输出指针 (areas=null 返回错误) */
     if (n > 0) {
         VISIONDISCOVER_AI_REQUIRE(areas != nullptr && rows != nullptr && cols != nullptr,
                    VISIONDISCOVER_AI_ERR_NULL_POINTER, "输出指针 areas/rows/cols 存在 NULL");
@@ -28,20 +28,27 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_cal_ac(VISIONDISCOVER_AI_REG reg
         for (int i = 0; i < n; ++i) {
             const VISIONDISCOVER_AI_RegionItem& it = region->items[i];
             if (it.mask.empty()) { areas[i] = 0; rows[i] = 0; cols[i] = 0; continue; }
-            /* 性能: 单次 cv::moments 同时得到面积与质心 (原: countNonZero + moments 两趟)。
-             * 逐位一致论证: 内部掩码恒为 0/255, m00 = 255*count 在 double 内精确
-             * (count < 2^53/255), 除法结果为精确整数, 与 countNonZero 逐位相等;
-             * 质心除法操作数 m01/m10/m00 与旧路径完全一致。 */
-            const cv::Moments mo = cv::moments(it.mask, false);
-            const double area = mo.m00 / 255.0;
-            areas[i] = area;
-            if (area > 0) {
-                rows[i] = it.r0 + mo.m01 / mo.m00;
-                cols[i] = it.c0 + mo.m10 / mo.m00;
-            } else {
-                rows[i] = 0;
-                cols[i] = 0;
+            /* 性能: 仅扫描非零包围盒 (不再对整幅画布做 moments), 行优先累加与 cv::moments
+             * 完全相同的整数和 (m00=255*count, m01=255*Σr, m10=255*Σc),
+             * 面积与质心除法操作数逐位一致。 */
+            int r1, c1, r2, c2;
+            if (!dd::region_item_bbox(it, r1, c1, r2, c2)) { areas[i] = 0; rows[i] = 0; cols[i] = 0; continue; }
+            const int br0 = r1 - it.r0, bc0 = c1 - it.c0;
+            const int br1 = r2 - it.r0, bc1 = c2 - it.c0;
+            double sr = 0.0, sc = 0.0;
+            long long cnt = 0;
+            for (int r = br0; r <= br1; ++r) {
+                const uchar* p = it.mask.ptr<uchar>(r);
+                const double gr = static_cast<double>(r);
+                for (int c = bc0; c <= bc1; ++c) {
+                    if (p[c]) { ++cnt; sr += gr; sc += static_cast<double>(c); }
+                }
             }
+            if (cnt <= 0) { areas[i] = 0; rows[i] = 0; cols[i] = 0; continue; }
+            const double m00 = 255.0 * static_cast<double>(cnt);
+            areas[i] = m00 / 255.0;
+            rows[i] = it.r0 + (255.0 * sr) / m00;
+            cols[i] = it.c0 + (255.0 * sc) / m00;
         }
         return VISIONDISCOVER_AI_OK;
     }
@@ -85,26 +92,30 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_rect2(VISIONDISCOVER_AI_REG regi
         for (int i = 0; i < n; ++i) {
             const VISIONDISCOVER_AI_RegionItem& it = region->items[i];
             std::vector<cv::Point> pts;
+            int offR = it.r0, offC = it.c0;
             if (!it.mask.empty()) {
-                if (it.mask.rows * it.mask.cols > 4096) {
-                    /* 性能: 大掩码仅取外轮廓边界点。
-                     * 最小外接旋转矩形只取决于点集凸包, 而凸包顶点必为边界像素
-                     * (内部点与孔洞边界点不可能成为凸包极值点, 孔内岛屿包含于
-                     * 外轮廓包围区), 故边界点集与全点集的 minAreaRect 结果一致,
-                     * 避免 findNonZero 收集数十万级点的开销。小掩码保留原路径。 */
-                    std::vector<std::vector<cv::Point> > contours;
-                    cv::findContours(it.mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
-                    for (size_t k = 0; k < contours.size(); ++k)
-                        pts.insert(pts.end(), contours[k].begin(), contours[k].end());
-                } else {
-                    cv::findNonZero(it.mask, pts);
+                /* 性能: 仅在非零包围盒内取点, 避免整幅画布 findContours/findNonZero;
+                 * 点集为原绝对坐标 (偏移 = 包围盒原点), minAreaRect 输入逐点一致。 */
+                int r1, c1, r2, c2;
+                if (dd::region_item_bbox(it, r1, c1, r2, c2)) {
+                    const cv::Rect rel(c1 - it.c0, r1 - it.r0, c2 - c1 + 1, r2 - r1 + 1);
+                    const cv::Mat sub = it.mask(rel);
+                    offR = r1; offC = c1;
+                    if (sub.rows * sub.cols > 4096) {
+                        std::vector<std::vector<cv::Point> > contours;
+                        cv::findContours(sub, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+                        for (size_t k = 0; k < contours.size(); ++k)
+                            pts.insert(pts.end(), contours[k].begin(), contours[k].end());
+                    } else {
+                        cv::findNonZero(sub, pts);
+                    }
                 }
             }
             if (pts.size() < 2) {
                 row[i] = col[i] = phi[i] = length1[i] = length2[i] = 0;
                 continue;
             }
-            for (auto& p : pts) p += cv::Point(it.c0, it.r0);
+            for (auto& p : pts) p += cv::Point(offC, offR);
             cv::RotatedRect rrect = cv::minAreaRect(pts);
             cv::Point2f box[4];
             rrect.points(box);
@@ -145,47 +156,27 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_paint(VISIONDISCOVER_AI_REG regi
         const bool margin = dd::str_eq(type, "margin");
         const cv::Mat& src = img->mat;
         cv::Mat dst = src.clone();
-        const int depth = src.depth();
-        /* 性能: 饱和值只算一次; 寻址与 Mat::at<T>(r,c) 字节偏移完全一致 */
-        const uchar  v8   = cv::saturate_cast<uchar>(gray_value);
-        const ushort v16u = cv::saturate_cast<ushort>(gray_value);
-        const short  v16s = cv::saturate_cast<short>(gray_value);
-        const float  v32  = static_cast<float>(gray_value);
-        const int dh = dst.rows, dwcols = dst.cols;
-        const size_t step = dst.step;
-        uchar* dbase = dst.ptr<uchar>(0);
-        /* 逐像素写: switch 内 memcpy 常量尺寸可被编译器内联为单条 mov,
-         * 字节语义与非对齐类型化写完全一致, 消除 C++ 对齐 UB */
-        auto set_px = [&](int r, int c) {
-            if (r < 0 || r >= dh || c < 0 || c >= dwcols) return;
-            uchar* rp = dbase + (size_t)r * step;
-            switch (depth) {
-            case CV_8U:  rp[(size_t)c] = v8; break;
-            case CV_16U: { void* q = rp + (size_t)c * sizeof(ushort); std::memcpy(q, &v16u, 2); } break;
-            case CV_16S: { void* q = rp + (size_t)c * sizeof(short);  std::memcpy(q, &v16s, 2); } break;
-            default:     { void* q = rp + (size_t)c * sizeof(float);  std::memcpy(q, &v32, 4); } break;
-            }
-        };
+        const int dh = dst.rows, dw = dst.cols;
+        const cv::Scalar val(gray_value);
+        /* 性能: 掩膜裁剪到图像交集后用 Mat::setTo(掩膜) 批量写 (内部按类型饱和转换,
+         * 与原逐像素 saturate_cast 一致); margin 用 3x3 十字核腐蚀 (边界常量 0) 得
+         * 4 邻域边界 = mask - erode, 与原逐像素 4 邻域判定等价。 */
+        static const cv::Mat kCross = (cv::Mat_<uchar>(3, 3) << 0, 1, 0, 1, 1, 1, 0, 1, 0);
         for (const VISIONDISCOVER_AI_RegionItem& it : region->items) {
             if (it.mask.empty()) continue;
             const int h = it.mask.rows, w = it.mask.cols;
-            auto inside = [&](int r, int c) -> bool {
-                if (r < 0 || r >= h || c < 0 || c >= w) return false;
-                return it.mask.ptr<uchar>(r)[c] != 0;
-            };
-            for (int r = 0; r < h; ++r) {
-                const int tr = it.r0 + r;
-                if (tr < 0 || tr >= dh) continue; /* 行级预判, 跳过整行越界 */
-                const uchar* mp = it.mask.ptr<uchar>(r);
-                for (int c = 0; c < w; ++c) {
-                    if (!mp[c]) continue;
-                    if (!margin) {
-                        set_px(tr, it.c0 + c);
-                    } else {
-                        if (!inside(r - 1, c) || !inside(r + 1, c) || !inside(r, c - 1) || !inside(r, c + 1))
-                            set_px(tr, it.c0 + c);
-                    }
-                }
+            const int dr0 = std::max(0, -it.r0), dc0 = std::max(0, -it.c0);
+            const int dr1 = std::min(h, dh - it.r0), dc1 = std::min(w, dw - it.c0);
+            if (dr0 >= dr1 || dc0 >= dc1) continue;
+            const cv::Rect mroi(dc0, dr0, dc1 - dc0, dr1 - dr0);
+            const cv::Rect droi(it.c0 + dc0, it.r0 + dr0, dc1 - dc0, dr1 - dr0);
+            if (!margin) {
+                dst(droi).setTo(val, it.mask(mroi));
+            } else {
+                cv::Mat ero, mrg;
+                cv::erode(it.mask, ero, kCross, cv::Point(-1, -1), 1, cv::BORDER_CONSTANT, cv::Scalar(0));
+                cv::subtract(it.mask, ero, mrg);
+                dst(droi).setTo(val, mrg(mroi));
             }
         }
         *out = new VISIONDISCOVER_AI_Image_{ dst };

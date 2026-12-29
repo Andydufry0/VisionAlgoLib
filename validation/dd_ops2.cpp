@@ -107,7 +107,7 @@ struct EdgeParams {
     bool subpixel = true;
 };
 
-// 双线性采样的旧版本（逐点两次 ptr<> 调用）。优化后改为行指针表版本，
+// 双线性采样：行指针表版本，
 // 见 edges_subpix 内的 bil lambda；这里保留注释说明删掉的原因。
 
 std::vector<Contour> edges_subpix(const cv::Mat& image, const EdgeParams& p = EdgeParams()) {

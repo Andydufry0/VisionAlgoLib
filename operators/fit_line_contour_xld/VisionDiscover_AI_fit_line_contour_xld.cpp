@@ -7,6 +7,7 @@
  * 极角约定: 相对 Column 轴, u=(sin φ, cos φ), [0, 2π); point_order: 0=positive 1=negative。
  */
 #include "VisionDiscover_AI_core.h"
+#include <opencv2/imgproc.hpp>
 #include <cmath>
 #include <algorithm>
 
@@ -38,17 +39,38 @@ bool fit_line_lsq(const std::vector<double>& rs, const std::vector<double>& cs,
     return true;
 }
 
+/* 最小二乘直线: 直接调用 OpenCV cv::fitLine (DIST_L2); 输入 (col,row) 映射为 (x,y) */
+bool fit_line_lsq_cv(const std::vector<double>& rs, const std::vector<double>& cs,
+                     std::vector<cv::Point2d>& pts,
+                     double& nRow, double& nCol, double& dist) {
+    const int n = static_cast<int>(rs.size());
+    if (n < 2) return false;
+    pts.resize(n);
+    for (int i = 0; i < n; ++i) pts[i] = cv::Point2d(cs[i], rs[i]);
+    cv::Vec4d line;
+    cv::fitLine(pts, line, cv::DIST_L2, 0, 0.01, 0.01);
+    const double vx = line[0], vy = line[1];
+    const double len = std::hypot(vx, vy);
+    if (len < 1e-12) return false;
+    /* 方向 (dRow,dCol)=(vy,vx); 法线 (-dCol,dRow)=(-vx,vy) */
+    nRow = -vx / len;
+    nCol = vy / len;
+    double d = nRow * line[3] + nCol * line[2];
+    if (d < 0) { nRow = -nRow; nCol = -nCol; d = -d; }
+    dist = d;
+    return true;
+}
+
 /* Tukey M 估计迭代 */
 void fit_line_tukey(const std::vector<double>& rs, const std::vector<double>& cs,
                     double clipping_factor, double& nRow, double& nCol, double& dist) {
     fit_line_lsq(rs, cs, nRow, nCol, dist);
     const int n = static_cast<int>(rs.size());
-    std::vector<double> w(n, 1.0);
+    /* 性能: 迭代缓冲复用, 避免每轮 3 次 vector 分配/释放 */
+    std::vector<double> w(n, 1.0), r(n), ar(n);
     for (int iter = 0; iter < 10; ++iter) {
         /* 残差 */
-        std::vector<double> r(n);
         for (int i = 0; i < n; ++i) r[i] = nRow * rs[i] + nCol * cs[i] - dist;
-        std::vector<double> ar(n);
         for (int i = 0; i < n; ++i) ar[i] = std::fabs(r[i]);
         std::nth_element(ar.begin(), ar.begin() + n / 2, ar.end());
         const double sigma = std::max(1.4826 * ar[n / 2], 1e-9);
@@ -128,13 +150,14 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_cnt_ft_line(VISIONDISCOVER_AI_CNT xl
                    VISIONDISCOVER_AI_ERR_NULL_POINTER, "输出指针存在 NULL");
     }
     try {
+        std::vector<cv::Point2d> pts;
         for (int i = 0; i < n; ++i) {
             const auto& c = xld->contours[i];
             VISIONDISCOVER_AI_REQUIRE(c.rows.size() >= 2, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "轮廓点数必须 >= 2");
             double nR = 0, nC = 0, d = 0;
             if (tukey) fit_line_tukey(c.rows, c.cols, clipping_factor, nR, nC, d);
             else {
-                const bool ok = fit_line_lsq(c.rows, c.cols, nR, nC, d);
+                const bool ok = fit_line_lsq_cv(c.rows, c.cols, pts, nR, nC, d);
                 VISIONDISCOVER_AI_REQUIRE(ok, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "轮廓退化, 无法拟合直线");
             }
             /* 首末点投影到直线 */
@@ -179,21 +202,27 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_cnt_ft_cir(VISIONDISCOVER_AI_CNT xld
         for (int i = 0; i < n; ++i) {
             const auto& c = xld->contours[i];
             VISIONDISCOVER_AI_REQUIRE(c.rows.size() >= 3, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "圆拟合轮廓点数必须 >= 3");
-            std::vector<double> rs = c.rows, cs = c.cols;
+            /* 性能: 引用点坐标 (省去整条轮廓拷贝); Gauss-Newton 雅可比/残差矩阵循环外预分配,
+             * 行指针直接填充 (省去 at<double> 逐元素寻址), 迭代数值逐位一致。 */
+            const std::vector<double>& rs = c.rows;
+            const std::vector<double>& cs = c.cols;
             if (geometric) {
                 /* Gauss-Newton: 残差 = sqrt((r-cr)²+(c-cc)²) - R */
                 double cr = 0, cc = 0, rad = 0;
                 const bool ok = fit_circle_kasa(rs, cs, cr, cc, rad);
                 VISIONDISCOVER_AI_REQUIRE(ok, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "圆拟合退化 (点共线或半径非法)");
+                const size_t np = rs.size();
+                cv::Mat J(np, 3, CV_64F), res(np, 1, CV_64F);
+                double* jp = J.ptr<double>();
+                double* rp = res.ptr<double>();
                 for (int it = 0; it < iters; ++it) {
-                    cv::Mat J(rs.size(), 3, CV_64F), res(rs.size(), 1, CV_64F);
-                    for (size_t k = 0; k < rs.size(); ++k) {
+                    for (size_t k = 0; k < np; ++k) {
                         const double dr = rs[k] - cr, dc = cs[k] - cc;
                         const double dist = std::sqrt(dr * dr + dc * dc);
-                        J.at<double>(k, 0) = -dr / dist;
-                        J.at<double>(k, 1) = -dc / dist;
-                        J.at<double>(k, 2) = -1.0;
-                        res.at<double>(k, 0) = rad - dist; /* 使 dist + Δ = rad */
+                        jp[3 * k + 0] = -dr / dist;
+                        jp[3 * k + 1] = -dc / dist;
+                        jp[3 * k + 2] = -1.0;
+                        rp[k] = rad - dist; /* 使 dist + Δ = rad */
                     }
                     cv::Mat delta;
                     if (!cv::solve(J, res, delta, cv::DECOMP_SVD)) break;

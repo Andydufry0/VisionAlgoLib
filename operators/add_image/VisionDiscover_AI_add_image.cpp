@@ -4,12 +4,64 @@
  *   add_image : g' = (g1 + g2) * mult + add
  *   sub_image : g' = (g1 - g2) * mult + sub
  *   mult_image: g' = g1 * g2 * mult + add
- * 整型结果四舍五入 (half away from zero) 并饱和; real 不饱和。
+ * add/sub/mul: 单趟 float 运算后舍入饱和; scale: 直接 OpenCV convertTo; real 不饱和。
  */
 #include "VisionDiscover_AI_core.h"
 #include <cmath>
+#include <limits>
+#include <type_traits>
 
 namespace {
+/* 性能: 单趟融合 float 运算 + 舍入 + 饱和, 行分块并行, 避免整幅 convertTo 与多个中间 Mat。
+ * 运算次序: (a+b)*p1+p2 / (a-b)*p1+p2 / (a*b)*p1+p2。 */
+template <int OP, typename T>
+void arith_rows(const cv::Mat& a, const cv::Mat& b, cv::Mat& dst, float p1f, float p2f) {
+    cv::parallel_for_(cv::Range(0, a.rows), [&](const cv::Range& rg) {
+        for (int r = rg.start; r < rg.end; ++r) {
+            const T* pa = a.ptr<T>(r);
+            const T* pb = b.ptr<T>(r);
+            if constexpr (std::is_same<T, float>::value) {
+                float* pd = dst.ptr<float>(r);
+                for (int c = 0; c < a.cols; ++c) {
+                    float v;
+                    if (OP == 0) v = (pa[c] + pb[c]) * p1f + p2f;
+                    else if (OP == 1) v = (pa[c] - pb[c]) * p1f + p2f;
+                    else v = (pa[c] * pb[c]) * p1f + p2f;
+                    pd[c] = v;
+                }
+            } else {
+                T* pd = dst.ptr<T>(r);
+                for (int c = 0; c < a.cols; ++c) {
+                    const float va = static_cast<float>(pa[c]);
+                    const float vb = static_cast<float>(pb[c]);
+                    float v;
+                    if (OP == 0) v = (va + vb) * p1f + p2f;
+                    else if (OP == 1) v = (va - vb) * p1f + p2f;
+                    else v = (va * vb) * p1f + p2f;
+                    if constexpr (std::is_same<T, short>::value) {
+                        pd[c] = cv::saturate_cast<short>(static_cast<int>(std::floor(static_cast<double>(v) + 0.5)));
+                    } else {
+                        /* 无符号输出: 纯位运算 clamp [0,kMax], 避免负差值 sub 路径分支误预测 */
+                        int q = static_cast<int>(v + 0.5f);
+                        q &= ~(q >> 31);
+                        constexpr int kMax = static_cast<int>(std::numeric_limits<T>::max());
+                        const int d = kMax - q;
+                        q = kMax - (d & ~(d >> 31));
+                        pd[c] = static_cast<T>(q);
+                    }
+                }
+            }
+        }
+    });
+}
+
+template <typename T>
+void arith_dispatch_op(const cv::Mat& a, const cv::Mat& b, cv::Mat& dst, int op, float p1f, float p2f) {
+    if (op == 0) arith_rows<0, T>(a, b, dst, p1f, p2f);
+    else if (op == 1) arith_rows<1, T>(a, b, dst, p1f, p2f);
+    else arith_rows<2, T>(a, b, dst, p1f, p2f);
+}
+
 /* 通用路径: float 中间量计算 + 四舍五入饱和输出 */
 int arithmetic_op(VISIONDISCOVER_AI_IMG img1, VISIONDISCOVER_AI_IMG img2, double p1, double p2, int op, VISIONDISCOVER_AI_IMG* out) {
     /* op: 0=add 1=sub 2=mult */
@@ -34,35 +86,15 @@ int arithmetic_op(VISIONDISCOVER_AI_IMG img1, VISIONDISCOVER_AI_IMG img2, double
             *out = new VISIONDISCOVER_AI_Image_{ dst };
             return VISIONDISCOVER_AI_OK;
         }
-        cv::Mat fa, fb, fr;
-        if (a.depth() == CV_32F) fa = a; else a.convertTo(fa, CV_32F);
-        if (b.depth() == CV_32F) fb = b; else b.convertTo(fb, CV_32F);
-        switch (op) {
-        case 0: fr = (fa + fb) * static_cast<float>(p1) + static_cast<float>(p2); break;
-        case 1: fr = (fa - fb) * static_cast<float>(p1) + static_cast<float>(p2); break;
-        case 2: fr = fa.mul(fb) * static_cast<float>(p1) + static_cast<float>(p2); break;
-        }
-        if (a.depth() == CV_32F) {
-            dst = fr;
-        } else {
-            /* 8U/16U: v>=0 时 (int)(v+0.5) == floor(v+0.5) (half-away); v<0 两种都饱和到 0。
-             * 16S 负值需精确 floor, 单独路径。截断指令 cvttss2si 远快于 std::floor。 */
-            dst.create(a.rows, a.cols, a.depth());
-            const int n = fr.rows * fr.cols;
-            const float* sp = fr.ptr<float>();
-            if (a.depth() == CV_8U) {
-                uchar* dp = dst.ptr<uchar>();
-                for (int i = 0; i < n; ++i)
-                    dp[i] = cv::saturate_cast<uchar>(static_cast<int>(sp[i] + 0.5f));
-            } else if (a.depth() == CV_16U) {
-                ushort* dp = dst.ptr<ushort>();
-                for (int i = 0; i < n; ++i)
-                    dp[i] = cv::saturate_cast<ushort>(static_cast<int>(sp[i] + 0.5f));
-            } else {
-                short* dp = dst.ptr<short>();
-                for (int i = 0; i < n; ++i)
-                    dp[i] = cv::saturate_cast<short>(static_cast<int>(std::floor(sp[i] + 0.5)));
-            }
+        const float p1f = static_cast<float>(p1);
+        const float p2f = static_cast<float>(p2);
+        dst.create(a.rows, a.cols, a.depth());
+        switch (a.depth()) {
+        case CV_8U:  arith_dispatch_op<uchar>(a, b, dst, op, p1f, p2f); break;
+        case CV_16U: arith_dispatch_op<ushort>(a, b, dst, op, p1f, p2f); break;
+        case CV_16S: arith_dispatch_op<short>(a, b, dst, op, p1f, p2f); break;
+        case CV_32F: arith_dispatch_op<float>(a, b, dst, op, p1f, p2f); break;
+        default: return dd::set_error(VISIONDISCOVER_AI_ERR_TYPE_UNSUPPORTED, "图像类型不支持");
         }
         *out = new VISIONDISCOVER_AI_Image_{ dst };
         return VISIONDISCOVER_AI_OK;
@@ -168,30 +200,8 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_scale(VISIONDISCOVER_AI_IMG img,
     try {
         const cv::Mat& src = img->mat;
         cv::Mat dst;
-        if (src.depth() == CV_32F) {
-            dst = src * static_cast<float>(mult) + static_cast<float>(add);
-        } else {
-            /* 整型: 四舍五入 + 饱和 (8U/16U 用截断 +0.5 快路径, 16S 精确 floor) */
-            cv::Mat f;
-            src.convertTo(f, CV_32F);
-            f = f * static_cast<float>(mult) + static_cast<float>(add);
-            dst.create(src.rows, src.cols, src.depth());
-            const int n = f.rows * f.cols;
-            const float* sp = f.ptr<float>();
-            if (src.depth() == CV_8U) {
-                uchar* dp = dst.ptr<uchar>();
-                for (int i = 0; i < n; ++i)
-                    dp[i] = cv::saturate_cast<uchar>(static_cast<int>(sp[i] + 0.5f));
-            } else if (src.depth() == CV_16U) {
-                ushort* dp = dst.ptr<ushort>();
-                for (int i = 0; i < n; ++i)
-                    dp[i] = cv::saturate_cast<ushort>(static_cast<int>(sp[i] + 0.5f));
-            } else {
-                short* dp = dst.ptr<short>();
-                for (int i = 0; i < n; ++i)
-                    dp[i] = cv::saturate_cast<short>(static_cast<int>(std::floor(sp[i] + 0.5)));
-            }
-        }
+        /* 直接使用 OpenCV convertTo 计算 g*mult+add 并饱和 */
+        src.convertTo(dst, src.depth(), mult, add);
         *out = new VISIONDISCOVER_AI_Image_{ dst };
         return VISIONDISCOVER_AI_OK;
     }

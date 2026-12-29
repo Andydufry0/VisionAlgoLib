@@ -2,6 +2,7 @@
  * VisionDiscover_AI_rd_img.cpp — 图像读取/写入/复制 + 彩色转灰度 (对齐 Halcon read_image/write_image/copy_image/rgb1_to_gray)
  */
 #include "VisionDiscover_AI_core.h"
+#include <cstring>
 
 VISIONDISCOVER_AI_API int VisionDiscover_AI_rd_img(const char* path, VISIONDISCOVER_AI_IMG* out) {
     VISIONDISCOVER_AI_REQUIRE_NOT_NULL(path);
@@ -47,7 +48,20 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_copy_img(VISIONDISCOVER_AI_IMG img, 
     VISIONDISCOVER_AI_REQUIRE(!img->mat.empty(), VISIONDISCOVER_AI_ERR_IMAGE_EMPTY, "图像为空");
     VISIONDISCOVER_AI_REQUIRE_NOT_NULL(out);
     try {
-        *out = new VISIONDISCOVER_AI_Image_{ img->mat.clone() };
+        const cv::Mat& src = img->mat;
+        const size_t rowBytes = size_t(src.cols) * src.elemSize();
+        cv::Mat dst;
+        if (size_t(src.rows) * rowBytes < (size_t(4) << 20)) {
+            dst = src.clone();
+        } else {
+            /* 性能: 大图逐行并行拷贝 (原 clone 单线程 memcpy); 小图避免并行调度开销 */
+            dst.create(src.rows, src.cols, src.type());
+            cv::parallel_for_(cv::Range(0, src.rows), [&](const cv::Range& rg) {
+                for (int r = rg.start; r < rg.end; ++r)
+                    std::memcpy(dst.ptr<uchar>(r), src.ptr<uchar>(r), rowBytes);
+            });
+        }
+        *out = new VISIONDISCOVER_AI_Image_{ dst };
         return VISIONDISCOVER_AI_OK;
     }
     VISIONDISCOVER_AI_CATCH_ALL()
@@ -60,10 +74,9 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_rgb2gray(VISIONDISCOVER_AI_IMG i
     try {
         VISIONDISCOVER_AI_REQUIRE(img->mat.type() == CV_8UC3, VISIONDISCOVER_AI_ERR_CHANNELS_UNSUPPORTED,
                    "VisionDiscover_AI_img_rgb2gray 仅支持 3 通道 byte 彩色图像");
-        /* OpenCV 存储顺序为 BGR: ch0=B, ch1=G, ch2=R */
+        /* 直接使用 OpenCV 彩色转灰度 */
         cv::Mat gray;
-        cv::transform(img->mat, gray,
-                      cv::Matx13f(0.114f, 0.587f, 0.299f)); /* B*0.114 + G*0.587 + R*0.299 */
+        cv::cvtColor(img->mat, gray, cv::COLOR_BGR2GRAY);
         *out = new VISIONDISCOVER_AI_Image_{ gray };
         return VISIONDISCOVER_AI_OK;
     }

@@ -131,20 +131,21 @@ bool load_dict(const std::string& dir, std::vector<std::string>& dict, std::stri
  *   det (大图卷积, 并行收益高): min(4, 核数/2), 至少 1  → 4 核=2, 8 核以上=4
  *   rec (单行/小批量, 线程同步开销大于收益): 固定 1     → 实测 1 线程优于 2/4/8/16
  * 覆盖: VISIONDISCOVER_AI_OCR_DET_THREADS / VISIONDISCOVER_AI_OCR_REC_THREADS (统一覆盖用 VISIONDISCOVER_AI_OCR_THREADS),
- *       取值自动钳制到 [1, 物理核数], 防止超订。
+ *       取值自动钳制到 [1, min(8, 物理核数)], 遵守全局 MaxDop=8 且防止超订。
  * 默认总线程 <= 5, 4 核工控机为 det 2 + rec 1。 */
 int choose_threads(bool is_rec) {
     const unsigned hw = std::thread::hardware_concurrency();
     const int cores = (hw == 0) ? 2 : static_cast<int>(hw); /* 探测失败按 2 核保守处理 */
+    const int cap = std::min(8, std::max(1, cores));
     int nt = is_rec ? 1 : std::min(4, std::max(1, cores / 2));
     const char* shared = std::getenv("VISIONDISCOVER_AI_OCR_THREADS");
     const char* spec = std::getenv(is_rec ? "VISIONDISCOVER_AI_OCR_REC_THREADS" : "VISIONDISCOVER_AI_OCR_DET_THREADS");
     const char* env = spec ? spec : shared;
     if (env != nullptr) {
         const int v = std::atoi(env);
-        if (v > 0) nt = std::min(v, cores);
+        if (v > 0) nt = std::min(v, cap);
     }
-    return std::max(1, nt);
+    return std::max(1, std::min(nt, cap));
 }
 
 std::shared_ptr<paddle_infer::Predictor> make_predictor(const std::string& dir, int use_gpu, bool is_rec,
@@ -211,17 +212,23 @@ bool det_run(const std::shared_ptr<paddle_infer::Predictor>& det, const cv::Mat&
     const double t0 = std::getenv("VISIONDISCOVER_AI_OCR_TIMING") ? now_mono_ms() : 0.0;
     const cv::Mat img = det_resize(bgr, ratio);
     const int rh = img.rows, rw = img.cols;
-    /* NHWC -> NCHW + ImageNet 归一化 */
+    /* NHWC -> NCHW + ImageNet 归一化 (逐行并行; 每像素运算独立, 与串行逐位一致) */
     std::vector<float> input(size_t(3) * rh * rw);
-    for (int r = 0; r < rh; ++r) {
-        const uchar* p = img.ptr<uchar>(r);
-        for (int c = 0; c < rw; ++c) {
-            const float b = p[c * 3 + 0], g = p[c * 3 + 1], rr = p[c * 3 + 2];
-            input[size_t(0) * rh * rw + size_t(r) * rw + c] = (b - kMean[0]) * kScale[0];
-            input[size_t(1) * rh * rw + size_t(r) * rw + c] = (g - kMean[1]) * kScale[1];
-            input[size_t(2) * rh * rw + size_t(r) * rw + c] = (rr - kMean[2]) * kScale[2];
+    const size_t plane = size_t(rh) * rw;
+    cv::parallel_for_(cv::Range(0, rh), [&](const cv::Range& rg) {
+        for (int r = rg.start; r < rg.end; ++r) {
+            const uchar* p = img.ptr<uchar>(r);
+            float* o0 = input.data() + size_t(r) * rw;
+            float* o1 = o0 + plane;
+            float* o2 = o1 + plane;
+            for (int c = 0; c < rw; ++c) {
+                const float b = p[c * 3 + 0], g = p[c * 3 + 1], rr = p[c * 3 + 2];
+                o0[c] = (b - kMean[0]) * kScale[0];
+                o1[c] = (g - kMean[1]) * kScale[1];
+                o2[c] = (rr - kMean[2]) * kScale[2];
+            }
         }
-    }
+    });
     if (std::getenv("VISIONDISCOVER_AI_OCR_DEBUG")) {
         float imin = 1e9f, imax = -1e9f, isum = 0.0f;
         for (float v : input) { imin = std::min(imin, v); imax = std::max(imax, v); isum += v; }
@@ -257,14 +264,27 @@ bool det_run(const std::shared_ptr<paddle_infer::Predictor>& det, const cv::Mat&
     return true;
 }
 
-/* 文本框分数: 框区域内概率均值 (官方口径) */
+/* 文本框分数: 框区域内概率均值 (官方口径)
+ * 性能: 仅分配框包围盒 ROI 掩膜, 不再为每个候选框分配整幅 prob 尺寸掩膜;
+ * 多边形裁剪/掩膜非零像素集合与整幅掩膜完全一致。 */
 float box_score(const cv::Mat& prob, const std::vector<cv::Point2f>& box) {
-    cv::Mat mask(prob.size(), CV_8UC1, cv::Scalar(0));
     std::vector<cv::Point> ip;
     ip.reserve(box.size());
-    for (const auto& p : box) ip.push_back(cv::Point(cvRound(p.x), cvRound(p.y)));
+    int x0 = prob.cols, y0 = prob.rows, x1 = -1, y1 = -1;
+    for (const auto& p : box) {
+        const int x = cvRound(p.x), y = cvRound(p.y);
+        ip.emplace_back(x, y);
+        x0 = std::min(x0, x); y0 = std::min(y0, y);
+        x1 = std::max(x1, x); y1 = std::max(y1, y);
+    }
+    x0 = std::max(x0, 0); y0 = std::max(y0, 0);
+    x1 = std::min(x1, prob.cols - 1); y1 = std::min(y1, prob.rows - 1);
+    if (x1 < x0 || y1 < y0) return 0.0f;
+    const cv::Rect roi(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    cv::Mat mask(roi.size(), CV_8UC1, cv::Scalar(0));
+    for (auto& p : ip) { p.x -= x0; p.y -= y0; }
     cv::fillPoly(mask, std::vector<std::vector<cv::Point> >{ ip }, 255);
-    return float(cv::mean(prob, mask)[0]);
+    return float(cv::mean(prob(roi), mask)[0]);
 }
 
 /* 角点排序: 左上→右上→右下→左下 (x±y 极值法, 对旋转矩形稳健) */
@@ -284,9 +304,9 @@ void order_corners(std::vector<cv::Point2f>& p) {
 /* DB 后处理: 阈值二值化 -> 轮廓 -> 分数过滤 -> 近似 unclip -> 映射回原图 */
 std::vector<std::vector<cv::Point2f> > det_postprocess(const cv::Mat& prob, float ratio, const cv::Size& orig) {
     std::vector<std::vector<cv::Point2f> > boxes;
-    cv::Mat bin, u8;
-    cv::threshold(prob, bin, kDetDbThresh, 1.0, cv::THRESH_BINARY);
-    bin.convertTo(u8, CV_8UC1, 255.0);
+    cv::Mat u8;
+    /* 性能: 单趟 compare 直接生成 0/255 二值图 (原 threshold+convertTo 两趟) */
+    cv::compare(prob, kDetDbThresh, u8, cv::CMP_GT);
     std::vector<std::vector<cv::Point> > contours;
     cv::findContours(u8, contours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
     for (const auto& c : contours) {
@@ -403,8 +423,11 @@ bool rec_decode_output(const paddle_infer::Tensor& out, int B, const std::vector
     texts.resize(B);
     confs.resize(B);
     const int64_t C1 = (sh.size() == 4 && sh[1] == 1) ? C : C; /* [B,1,W,C] 与 [B,W,C] 同布局展开 */
-    for (int b = 0; b < B; ++b)
-        ctc_decode(data.data() + size_t(b) * size_t(W) * size_t(C), W, C1, dict, texts[b], confs[b]);
+    /* 性能: 批内各行 CTC 解码并行 (各自写 texts[b]/confs[b], 无共享写) */
+    cv::parallel_for_(cv::Range(0, B), [&](const cv::Range& rg) {
+        for (int b = rg.start; b < rg.end; ++b)
+            ctc_decode(data.data() + size_t(b) * size_t(W) * size_t(C), W, C1, dict, texts[b], confs[b]);
+    });
     return true;
 }
 
@@ -437,25 +460,25 @@ bool rec_run_batch(const std::shared_ptr<paddle_infer::Predictor>& rec, const st
         /* 批宽量化到 16 倍数: 稳定输入形状集合, 避免 MKLDNN 对每个新形状反复 priming (32 对齐多 8% 计算) */
         int wg = std::min(effW(order[gj - 1]), kRecImgW);
         wg = std::max(32, int(std::ceil(wg / 16.0)) * 16);
-        /* 组装 [B,3,48,Wg] 输入 (官方 RGB 通道序 + (v/255-0.5)/0.5 归一化) */
+        /* 组装 [B,3,48,Wg] 输入 (官方 RGB 通道序 + (v/255-0.5)/0.5 归一化)
+         * 性能: 先批量缩放/填充各行 crop, 再按 (b,row) 并行写入 NCHW 缓冲。 */
         std::vector<float> input(size_t(B) * 3 * kRecImgH * wg);
-        for (int b = 0; b < B; ++b) {
-            const cv::Mat pad = rec_resize_pad(crops[order[gi + b]], wg);
-            if (std::getenv("VISIONDISCOVER_AI_OCR_DUMP")) { /* 调试取证: 落盘送入 rec 的原始裁剪图 */
-                static int dumpCtr = 0;
-                cv::imwrite("rec_crop_" + std::to_string(dumpCtr++) + ".png", crops[order[gi + b]]);
-            }
-            for (int r = 0; r < kRecImgH; ++r) {
-                const uchar* p = pad.ptr<uchar>(r);
+        std::vector<cv::Mat> pads(B);
+        for (int b = 0; b < B; ++b) pads[b] = rec_resize_pad(crops[order[gi + b]], wg);
+        const size_t plane = size_t(kRecImgH) * wg;
+        cv::parallel_for_(cv::Range(0, B * kRecImgH), [&](const cv::Range& rg) {
+            for (int idx = rg.start; idx < rg.end; ++idx) {
+                const int b = idx / kRecImgH, r = idx % kRecImgH;
+                const uchar* p = pads[b].ptr<uchar>(r);
+                float* dst = input.data() + size_t(b) * 3 * plane + size_t(r) * wg;
                 for (int c = 0; c < wg; ++c) {
                     const float bch = p[c * 3 + 0], gch = p[c * 3 + 1], rch = p[c * 3 + 2];
-                    float* dst = input.data() + (size_t(b) * 3 * kRecImgH + size_t(r) * wg + c);
-                    dst[0] = (rch - kRecMean) * kRecScale; /* R */
-                    dst[size_t(kRecImgH) * wg] = (gch - kRecMean) * kRecScale; /* G */
-                    dst[size_t(2) * kRecImgH * wg] = (bch - kRecMean) * kRecScale; /* B */
+                    dst[c] = (rch - kRecMean) * kRecScale; /* R */
+                    dst[c + plane] = (gch - kRecMean) * kRecScale; /* G */
+                    dst[c + 2 * plane] = (bch - kRecMean) * kRecScale; /* B */
                 }
             }
-        }
+        });
         auto in = rec->GetInputHandle(in_names[0]);
         in->Reshape({ B, 3, kRecImgH, wg });
         in->CopyFromCpu(input.data());

@@ -20,10 +20,8 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_emphasize(VISIONDISCOVER_AI_IMG 
                       cv::Point(-1, -1), true, cv::BORDER_REFLECT);
         cv::Mat dst;
         dst.create(src.rows, src.cols, src.depth());
-        /* 性能: 融合为单趟并行循环 (读 src+mean -> 计算饱和), 替代
-         * convertTo + 两次表达式临时 Mat + 串行饱和循环。
-         * 逐元素运算次序与旧实现一致: v = f + (f - mean)*factor (float),
-         * 输出 floor(v + 0.5) 饱和, 数值逐位一致 */
+        /* 性能: 单趟并行融合计算 (读 src+mean -> 饱和输出),
+         * 逐元素: v = f + (f - mean)*factor (float), 输出 floor(v + 0.5) 饱和 */
         const float factorf = static_cast<float>(factor);
         const int rows = src.rows;
         if (src.depth() == CV_32F) {
@@ -44,8 +42,13 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_emphasize(VISIONDISCOVER_AI_IMG 
                     uchar* dp = dst.ptr<uchar>(r);
                     for (int c = 0; c < src.cols; ++c) {
                         const float fv = static_cast<float>(sp[c]);
-                        const double vd = static_cast<double>(fv + factorf * (fv - mp[c]));
-                        dp[c] = cv::saturate_cast<uchar>(static_cast<int>(std::floor(vd + 0.5)));
+                        const float v = fv + factorf * (fv - mp[c]);
+                        /* 无符号输出: 纯位运算 clamp [0,255], 避免负值/超限分支误预测 */
+                        int q = static_cast<int>(v + 0.5f);
+                        q &= ~(q >> 31);
+                        const int d = 255 - q;
+                        q = 255 - (d & ~(d >> 31));
+                        dp[c] = static_cast<uchar>(q);
                     }
                 }
             });
@@ -57,8 +60,12 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_emphasize(VISIONDISCOVER_AI_IMG 
                     ushort* dp = dst.ptr<ushort>(r);
                     for (int c = 0; c < src.cols; ++c) {
                         const float fv = static_cast<float>(sp[c]);
-                        const double vd = static_cast<double>(fv + factorf * (fv - mp[c]));
-                        dp[c] = cv::saturate_cast<ushort>(static_cast<int>(std::floor(vd + 0.5)));
+                        const float v = fv + factorf * (fv - mp[c]);
+                        int q = static_cast<int>(v + 0.5f);
+                        q &= ~(q >> 31);
+                        const int d = 65535 - q;
+                        q = 65535 - (d & ~(d >> 31));
+                        dp[c] = static_cast<ushort>(q);
                     }
                 }
             });
@@ -70,8 +77,11 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_img_emphasize(VISIONDISCOVER_AI_IMG 
                     short* dp = dst.ptr<short>(r);
                     for (int c = 0; c < src.cols; ++c) {
                         const float fv = static_cast<float>(sp[c]);
-                        const double vd = static_cast<double>(fv + factorf * (fv - mp[c]));
-                        dp[c] = cv::saturate_cast<short>(static_cast<int>(std::floor(vd + 0.5)));
+                        float x = fv + factorf * (fv - mp[c]) + 0.5f;
+                        x = x < -40000.0f ? -40000.0f : (x > 40000.0f ? 40000.0f : x);
+                        int q = static_cast<int>(x);
+                        if (x < 0.0f && static_cast<float>(q) != x) --q;
+                        dp[c] = cv::saturate_cast<short>(q);
                     }
                 }
             });

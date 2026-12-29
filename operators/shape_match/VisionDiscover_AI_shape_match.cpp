@@ -276,7 +276,11 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_find_shape_model(VISIONDISCOVER_AI_I
         std::vector<Hit> hits;
 
         for (const cv::Rect& rect : rects) {
-            cv::Mat work = gray(rect).clone(); /* 多目标迭代时需要就地屏蔽 */
+            /* 性能: 单目标且子图连续时直接使用原图缓冲 (match 接受 const 指针, 不修改),
+             * 仅多目标迭代 (需就地屏蔽) 或非连续子区才拷贝; 省掉一次整幅 clone。 */
+            cv::Mat work = gray(rect);
+            const int want_total = std::min(num_matches - int(hits.size()), 64);
+            if (want_total > 1 || !work.isContinuous()) work = work.clone();
             edge::EdgeMatcher::Options mo;
             mo.MinScore = float(min_score);
             mo.Greediness = float(greediness);

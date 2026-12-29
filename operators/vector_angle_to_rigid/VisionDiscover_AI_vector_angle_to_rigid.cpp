@@ -111,18 +111,42 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_vec2proj(const double* px, const dou
     VISIONDISCOVER_AI_REQUIRE_NOT_NULL(qx); VISIONDISCOVER_AI_REQUIRE_NOT_NULL(qy); VISIONDISCOVER_AI_REQUIRE_NOT_NULL(qw);
     VISIONDISCOVER_AI_REQUIRE_NOT_NULL(out);
     VISIONDISCOVER_AI_REQUIRE(count >= 4, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "求单应矩阵至少需要 4 个点对");
+    bool all_unit = true;
     for (int i = 0; i < count; ++i) {
-        VISIONDISCOVER_AI_REQUIRE(std::fabs(pw[i] - 1.0) < 1e-12 && std::fabs(qw[i] - 1.0) < 1e-12,
-                   VISIONDISCOVER_AI_ERR_NOT_IMPLEMENTED, "当前版本仅支持齐次权重 pw/qw 全部为 1");
+        if (std::fabs(pw[i] - 1.0) >= 1e-12 || std::fabs(qw[i] - 1.0) >= 1e-12) { all_unit = false; break; }
     }
     try {
-        /* cv::findHomography 作用在 (x=Column, y=Row) 平面 */
-        std::vector<cv::Point2f> srcPts(count), dstPts(count);
-        for (int i = 0; i < count; ++i) {
-            srcPts[i] = cv::Point2f(static_cast<float>(px[i]), static_cast<float>(py[i]));
-            dstPts[i] = cv::Point2f(static_cast<float>(qx[i]), static_cast<float>(qy[i]));
+        cv::Mat H;
+        if (all_unit) {
+            /* 齐次权重全为 1: 直接使用 OpenCV findHomography (x=Column, y=Row) */
+            std::vector<cv::Point2f> srcPts(count), dstPts(count);
+            for (int i = 0; i < count; ++i) {
+                srcPts[i] = cv::Point2f(static_cast<float>(px[i]), static_cast<float>(py[i]));
+                dstPts[i] = cv::Point2f(static_cast<float>(qx[i]), static_cast<float>(qy[i]));
+            }
+            H = cv::findHomography(srcPts, dstPts);
+        } else {
+            /* 一般齐次权重: 基于 OpenCV SVD 求解 DLT 方程组 A·h=0 */
+            cv::Mat A(2 * count, 9, CV_64F);
+            for (int i = 0; i < count; ++i) {
+                const double x = px[i], y = py[i], w = pw[i];
+                const double u = qx[i], v = qy[i], q = qw[i];
+                double* r0 = A.ptr<double>(2 * i);
+                double* r1 = A.ptr<double>(2 * i + 1);
+                r0[0] = 0; r0[1] = 0; r0[2] = 0;
+                r0[3] = -q * x; r0[4] = -q * y; r0[5] = -q * w;
+                r0[6] = v * x; r0[7] = v * y; r0[8] = v * w;
+                r1[0] = q * x; r1[1] = q * y; r1[2] = q * w;
+                r1[3] = 0; r1[4] = 0; r1[5] = 0;
+                r1[6] = -u * x; r1[7] = -u * y; r1[8] = -u * w;
+            }
+            cv::Mat hv;
+            cv::SVD::solveZ(A, hv);
+            H = cv::Mat(3, 3, CV_64F);
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c)
+                    H.at<double>(r, c) = hv.at<double>(3 * r + c);
         }
-        cv::Mat H = cv::findHomography(srcPts, dstPts);
         VISIONDISCOVER_AI_REQUIRE(!H.empty(), VISIONDISCOVER_AI_ERR_INVALID_PARAM, "单应矩阵求解失败 (点对退化)");
         /* 转换为 (Row, Col) 矩阵: H_rc = P·H_xy·P, P 交换前两行/列 */
         VISIONDISCOVER_AI_HomMat2D_ h;

@@ -573,9 +573,9 @@ inline Region Region::warpProjective(const HomMat2D& matrix) const {
     return Region(r);
 }
 
-/* ============================ 亚像素轮廓 Contour ============================ */
+/* ============================ 轮廓 Contour ============================ */
 
-/** 亚像素轮廓元组 (对标 Halcon HXLDCont)。 */
+/** 轮廓元组 (对标 Halcon HXLDCont)。 */
 class Contour {
 public:
     Contour() = default;
@@ -930,7 +930,7 @@ public:
     }
 
     /**
-     * 亚像素轮廓提取 (对标 edges_sub_pix)。
+     * 像素级轮廓提取 (对标 edges_sub_pix，使用 OpenCV Canny + findContours)。
      * @param filter 目前仅 'canny'; @param sigma 高斯平滑; @param threshold 滞后低阈值 (高阈值=2.5*threshold)。
      */
     Contour extractContours(const std::string& filter = "canny",

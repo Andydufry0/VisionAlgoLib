@@ -6,6 +6,17 @@
 #include <cstring>
 #include <mutex>
 
+namespace {
+/* 现场目标机通常 4~8 线程: 库加载时将 OpenCV 默认线程池上限压到 8 (调用方仍可显式调小);
+ * OCR/EdgeMatch 各自也有 <=8 的环境/参数钳制。 */
+struct OpenCVThreadCap {
+    OpenCVThreadCap() {
+        if (cv::getNumThreads() > 8) cv::setNumThreads(8);
+    }
+};
+const OpenCVThreadCap g_open_cv_thread_cap;
+}
+
 namespace dd {
 
 /* ---------- 错误机制: 线程局部最近错误 ---------- */

@@ -10,6 +10,7 @@
 #include <opencv2/imgproc.hpp>
 #include <memory>
 #include <algorithm>
+#include <atomic>
 
 namespace {
 int check_handle(VISIONDISCOVER_AI_HMAT2D h) {
@@ -80,7 +81,9 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_warp_aff(VISIONDISCOVER_AI_HMAT2
     int rc = check_handle(h);
     if (rc != VISIONDISCOVER_AI_OK) return rc;
     try {
-        const cv::Matx23d m = dd::to_cv_affine(*h);
+        const cv::Matx23d fwd = dd::to_cv_affine(*h);
+        const double a00 = h->at(0, 0), a01 = h->at(0, 1), a02 = h->at(0, 2);
+        const double a10 = h->at(1, 0), a11 = h->at(1, 1), a12 = h->at(1, 2);
         std::unique_ptr<VISIONDISCOVER_AI_Region_> res(new VISIONDISCOVER_AI_Region_());
         res->items.reserve(region->items.size());
         for (const VISIONDISCOVER_AI_RegionItem& it : region->items) {
@@ -91,8 +94,8 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_warp_aff(VISIONDISCOVER_AI_HMAT2
             const double corners[4][2] = { { r0, c0 }, { r0, c1 }, { r1, c0 }, { r1, c1 } };
             double minR = 1e300, maxR = -1e300, minC = 1e300, maxC = -1e300;
             for (int i = 0; i < 4; ++i) {
-                const double tr = h->at(0, 0) * corners[i][0] + h->at(0, 1) * corners[i][1] + h->at(0, 2);
-                const double tc = h->at(1, 0) * corners[i][0] + h->at(1, 1) * corners[i][1] + h->at(1, 2);
+                const double tr = a00 * corners[i][0] + a01 * corners[i][1] + a02;
+                const double tc = a10 * corners[i][0] + a11 * corners[i][1] + a12;
                 minR = std::min(minR, tr); maxR = std::max(maxR, tr);
                 minC = std::min(minC, tc); maxC = std::max(maxC, tc);
             }
@@ -105,7 +108,6 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_warp_aff(VISIONDISCOVER_AI_HMAT2
             /* warpAffine 默认对传入矩阵求逆后采样 (dst<-src)。
              * dst 画布原点在全局 (oc0, or0): 全局 dst = 画布 + (oc0, or0)。
              * 传入正向矩阵 = T(-off) · H_xy: 线性部分不变, 平移列减去偏移 */
-            const cv::Matx23d fwd = dd::to_cv_affine(*h);
             const cv::Matx23d mShift(fwd(0, 0), fwd(0, 1), fwd(0, 2) - oc0,
                                      fwd(1, 0), fwd(1, 1), fwd(1, 2) - or0);
             cv::Mat dst(dh, dw, CV_8UC1, cv::Scalar(0));
@@ -132,18 +134,31 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_cnt_warp_aff(VISIONDISCOVER_AI_HMAT2
     int rc = check_handle(h);
     if (rc != VISIONDISCOVER_AI_OK) return rc;
     try {
+        /* 性能: 矩阵系数提到循环外, 预分配输出直接写指针 (原每点 6 次 h->at() + push_back) */
+        const double a00 = h->at(0, 0), a01 = h->at(0, 1), a02 = h->at(0, 2);
+        const double a10 = h->at(1, 0), a11 = h->at(1, 1), a12 = h->at(1, 2);
         VISIONDISCOVER_AI_Cnt_ res;
-        res.contours.reserve(xld->contours.size());
-        for (const auto& c : xld->contours) {
-            VISIONDISCOVER_AI_Contour_ o;
-            o.rows.reserve(c.rows.size());
-            o.cols.reserve(c.cols.size());
-            for (size_t i = 0; i < c.rows.size(); ++i) {
-                o.rows.push_back(h->at(0, 0) * c.rows[i] + h->at(0, 1) * c.cols[i] + h->at(0, 2));
-                o.cols.push_back(h->at(1, 0) * c.rows[i] + h->at(1, 1) * c.cols[i] + h->at(1, 2));
+        const int nc = static_cast<int>(xld->contours.size());
+        res.contours.resize(nc);
+        /* 性能: 逐轮廓并行变换 (每个轮廓的两次 vector 分配落在各自线程堆缓存) */
+        cv::parallel_for_(cv::Range(0, nc), [&](const cv::Range& rg) {
+            for (int k = rg.start; k < rg.end; ++k) {
+                const auto& c = xld->contours[k];
+                auto& o = res.contours[k];
+                const size_t n = c.rows.size();
+                o.rows.resize(n);
+                o.cols.resize(n);
+                const double* pr = c.rows.data();
+                const double* pc = c.cols.data();
+                double* orow = o.rows.data();
+                double* ocol = o.cols.data();
+                for (size_t i = 0; i < n; ++i) {
+                    const double r = pr[i], col = pc[i];
+                    orow[i] = a00 * r + a01 * col + a02;
+                    ocol[i] = a10 * r + a11 * col + a12;
+                }
             }
-            res.contours.push_back(std::move(o));
-        }
+        });
         *out = new VISIONDISCOVER_AI_Cnt_(std::move(res));
         return VISIONDISCOVER_AI_OK;
     }
@@ -157,6 +172,9 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_warp_proj(VISIONDISCOVER_AI_HMAT
     if (rc != VISIONDISCOVER_AI_OK) return rc;
     try {
         const cv::Matx33d fwd = dd::to_cv_projective(*h);
+        const double a00 = h->at(0, 0), a01 = h->at(0, 1), a02 = h->at(0, 2);
+        const double a10 = h->at(1, 0), a11 = h->at(1, 1), a12 = h->at(1, 2);
+        const double a20 = h->at(2, 0), a21 = h->at(2, 1), a22 = h->at(2, 2);
         std::unique_ptr<VISIONDISCOVER_AI_Region_> res(new VISIONDISCOVER_AI_Region_());
         res->items.reserve(region->items.size());
         for (const VISIONDISCOVER_AI_RegionItem& it : region->items) {
@@ -167,10 +185,10 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_reg_warp_proj(VISIONDISCOVER_AI_HMAT
             const double corners[4][2] = { { r0, c0 }, { r0, c1 }, { r1, c0 }, { r1, c1 } };
             double minR = 1e300, maxR = -1e300, minC = 1e300, maxC = -1e300;
             for (int i = 0; i < 4; ++i) {
-                const double w = h->at(2, 0) * corners[i][0] + h->at(2, 1) * corners[i][1] + h->at(2, 2);
+                const double w = a20 * corners[i][0] + a21 * corners[i][1] + a22;
                 VISIONDISCOVER_AI_REQUIRE(std::fabs(w) > 1e-15, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "投影变换齐次权重为 0");
-                const double tr = (h->at(0, 0) * corners[i][0] + h->at(0, 1) * corners[i][1] + h->at(0, 2)) / w;
-                const double tc = (h->at(1, 0) * corners[i][0] + h->at(1, 1) * corners[i][1] + h->at(1, 2)) / w;
+                const double tr = (a00 * corners[i][0] + a01 * corners[i][1] + a02) / w;
+                const double tc = (a10 * corners[i][0] + a11 * corners[i][1] + a12) / w;
                 minR = std::min(minR, tr); maxR = std::max(maxR, tr);
                 minC = std::min(minC, tc); maxC = std::max(maxC, tc);
             }
@@ -210,21 +228,36 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_cnt_warp_proj(VISIONDISCOVER_AI_HMAT
     int rc = check_handle(h);
     if (rc != VISIONDISCOVER_AI_OK) return rc;
     try {
+        /* 性能: 矩阵系数提到循环外, 预分配输出直接写指针 */
+        const double a00 = h->at(0, 0), a01 = h->at(0, 1), a02 = h->at(0, 2);
+        const double a10 = h->at(1, 0), a11 = h->at(1, 1), a12 = h->at(1, 2);
+        const double a20 = h->at(2, 0), a21 = h->at(2, 1), a22 = h->at(2, 2);
         VISIONDISCOVER_AI_Cnt_ res;
-        res.contours.reserve(cnt->contours.size());
-        for (const auto& c : cnt->contours) {
-            VISIONDISCOVER_AI_Contour_ o;
-            o.rows.reserve(c.rows.size());
-            o.cols.reserve(c.cols.size());
-            for (size_t i = 0; i < c.rows.size(); ++i) {
-                const double r = c.rows[i], col = c.cols[i];
-                const double w = h->at(2, 0) * r + h->at(2, 1) * col + h->at(2, 2);
-                VISIONDISCOVER_AI_REQUIRE(std::fabs(w) > 1e-15, VISIONDISCOVER_AI_ERR_INVALID_PARAM, "投影变换齐次权重为 0");
-                o.rows.push_back((h->at(0, 0) * r + h->at(0, 1) * col + h->at(0, 2)) / w);
-                o.cols.push_back((h->at(1, 0) * r + h->at(1, 1) * col + h->at(1, 2)) / w);
+        const int nc = static_cast<int>(cnt->contours.size());
+        res.contours.resize(nc);
+        std::atomic<int> badW{ 0 };
+        /* 性能: 逐轮廓并行变换; 齐次权重为 0 的非法点通过原子标志统一返回错误 */
+        cv::parallel_for_(cv::Range(0, nc), [&](const cv::Range& rg) {
+            for (int k = rg.start; k < rg.end; ++k) {
+                const auto& c = cnt->contours[k];
+                auto& o = res.contours[k];
+                const size_t n = c.rows.size();
+                o.rows.resize(n);
+                o.cols.resize(n);
+                const double* pr = c.rows.data();
+                const double* pc = c.cols.data();
+                double* orow = o.rows.data();
+                double* ocol = o.cols.data();
+                for (size_t i = 0; i < n; ++i) {
+                    const double r = pr[i], col = pc[i];
+                    const double w = a20 * r + a21 * col + a22;
+                    if (std::fabs(w) <= 1e-15) { badW.store(1); continue; }
+                    orow[i] = (a00 * r + a01 * col + a02) / w;
+                    ocol[i] = (a10 * r + a11 * col + a12) / w;
+                }
             }
-            res.contours.push_back(std::move(o));
-        }
+        });
+        VISIONDISCOVER_AI_REQUIRE(!badW.load(), VISIONDISCOVER_AI_ERR_INVALID_PARAM, "投影变换齐次权重为 0");
         *out = new VISIONDISCOVER_AI_Cnt_(std::move(res));
         return VISIONDISCOVER_AI_OK;
     }

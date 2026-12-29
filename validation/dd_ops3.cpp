@@ -67,7 +67,8 @@ static inline bool prof_on() {
 //   依据：Halcon 自动算子并行（AOP）默认吃满**物理核**，只提供 set_system('thread_num', N)
 //         向下调；VisionPro/OpenCV 同样跟随硬件。硬编码 4 或 6 会把高性能工控机
 //         白白浪费，也会在新机器上莫名退化。
-//   规则：默认 = 物理核数（超线程核不算）；DD_THREADS 可覆盖为 [1, 物理核数]；
+//   规则：MaxDop 默认 8（现场目标机一般 4~8 线程，不得超过 8）；
+//         默认 = min(8, 物理核数)，DD_THREADS 可覆盖为 [1, min(8, 物理核数)]；
 //         必须打印 CPU 型号 / 物理核 / 逻辑核 / 实际线程数，便于现场核对。
 struct CpuInfo {
     int phys = 0, logi = 0;
@@ -113,12 +114,14 @@ static CpuInfo query_cpu() {
 }
 
 static int resolve_threads() {
+    constexpr int kMaxDop = 8;   // SKILL §10.1 MaxDop 默认 8，目标机 4~8 线程，严禁超过 8
     const CpuInfo ci = query_cpu();
+    const int maxDop = std::min(kMaxDop, std::max(1, ci.phys));
     if (const char* e = std::getenv("DD_THREADS")) {
         const int v = std::atoi(e);
-        if (v >= 1 && v <= ci.phys) return v;
+        if (v >= 1 && v <= maxDop) return v;
     }
-    return ci.phys;   // 默认跟随物理核（工业通用做法）
+    return maxDop;
 }
 
 // ============================================================================

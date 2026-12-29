@@ -27,7 +27,7 @@
  *   thr     threshold   阈值分割
  *   img     image       图像
  *   reg     region      区域
- *   cnt     contour     亚像素轮廓
+ *   cnt     contour     像素级轮廓
  *   cal     caliper     卡尺测量
  *   aff     affine      仿射
  *   rect    rectangle   矩形
@@ -76,7 +76,7 @@ typedef enum VISIONDISCOVER_AIStatus {
 typedef struct VISIONDISCOVER_AI_Image_*    VISIONDISCOVER_AI_IMG;     /* 图像 (灰度: byte/uint2/int2/real; 彩色 3 通道 byte 用于读写/rgb 转灰度/OCR 算子) */
 typedef struct VISIONDISCOVER_AI_Region_*   VISIONDISCOVER_AI_REG;     /* 区域对象元组 (每个元素为带偏移的 0/255 像素掩码) */
 typedef struct VISIONDISCOVER_AI_ShapeModel_* VISIONDISCOVER_AI_SHAPEMODEL; /* 形状模板句柄 (对标 Halcon shape model) */
-typedef struct VISIONDISCOVER_AI_Cnt_*      VISIONDISCOVER_AI_CNT;     /* 亚像素轮廓元组 */
+typedef struct VISIONDISCOVER_AI_Cnt_*      VISIONDISCOVER_AI_CNT;     /* 轮廓元组 */
 typedef struct VISIONDISCOVER_AI_HomMat2D_* VISIONDISCOVER_AI_HMAT2D;  /* 2D 齐次变换矩阵 (作用于 (Row, Column, 1)) */
 typedef struct VISIONDISCOVER_AI_Caliper_*  VISIONDISCOVER_AI_CAL;     /* 卡尺句柄 */
 
@@ -240,7 +240,8 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_cal_ext_edge_pair(VISIONDISCOVER_AI_
                                     double* row_end, double* col_end, double* amp_second,
                                     double* pair_width, double* pair_size,
                                     int capacity, int* out_count);
-/* 亚像素轮廓提取: filter ∈ {'canny'}; sigma 高斯平滑, threshold 滞后低阈值 (高阈值=2.5*threshold) */
+/* 边缘轮廓提取: filter ∈ {'canny'}; sigma 高斯平滑, threshold 滞后低阈值 (高阈值=2.5*threshold)。
+ * 全部深度统一使用 OpenCV GaussianBlur+Canny+findContours 输出像素级轮廓 (非 byte 先线性映射到 byte)。 */
 VISIONDISCOVER_AI_API int VisionDiscover_AI_img_ext_cnt(VISIONDISCOVER_AI_IMG img, const char* filter, double sigma, double threshold, VISIONDISCOVER_AI_CNT* out);
 
 /* ============================ 轮廓拟合 ============================ */
@@ -279,7 +280,7 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_vec2rig(const double* px, const doub
 /* 点对最小二乘相似变换 (含等比缩放) */
 VISIONDISCOVER_AI_API int VisionDiscover_AI_vec2sim(const double* px, const double* py, const double* qx, const double* qy,
                           int count, VISIONDISCOVER_AI_HMAT2D* out);
-/* 点对求投影变换矩阵 (单应, >=4 点); pw/qw 须全部为 1 */
+/* 点对求投影变换矩阵 (单应, >=4 点); 支持一般齐次权重 pw/qw (全为 1 时走 OpenCV findHomography, 否则 OpenCV SVD 求 DLT) */
 VISIONDISCOVER_AI_API int VisionDiscover_AI_vec2proj(const double* px, const double* py, const double* pw,
                            const double* qx, const double* qy, const double* qw,
                            int count, VISIONDISCOVER_AI_HMAT2D* out);

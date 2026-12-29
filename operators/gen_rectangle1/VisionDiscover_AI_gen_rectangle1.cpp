@@ -6,6 +6,7 @@
  */
 #include "VisionDiscover_AI_core.h"
 #include <cmath>
+#include <cstring>
 
 VISIONDISCOVER_AI_API int VisionDiscover_AI_crt_reg_rect(int row1, int col1, int row2, int col2, VISIONDISCOVER_AI_REG* out) {
     VISIONDISCOVER_AI_REQUIRE_NOT_NULL(out);
@@ -13,8 +14,16 @@ VISIONDISCOVER_AI_API int VisionDiscover_AI_crt_reg_rect(int row1, int col1, int
                "矩形参数须满足 row1<=row2 且 col1<=col2");
     try {
         VISIONDISCOVER_AI_RegionItem it;
-        it.mask.create(row2 - row1 + 1, col2 - col1 + 1, CV_8UC1);
-        it.mask.setTo(255);
+        const int h = row2 - row1 + 1, w = col2 - col1 + 1;
+        it.mask.create(h, w, CV_8UC1);
+        if (size_t(h) * size_t(w) >= (size_t(4) << 20)) {
+            /* 大区域逐行并行填充, 小区域保留 setTo 避免并行调度开销 */
+            cv::parallel_for_(cv::Range(0, h), [&](const cv::Range& rg) {
+                for (int r = rg.start; r < rg.end; ++r) std::memset(it.mask.ptr<uchar>(r), 255, size_t(w));
+            });
+        } else {
+            it.mask.setTo(255);
+        }
         it.r0 = row1;
         it.c0 = col1;
         *out = new VISIONDISCOVER_AI_Region_{ { it } };

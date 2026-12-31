@@ -1,0 +1,202 @@
+{
+  "id": "visionai_find_circle_cal",
+  "name_zh": "卡尺找圆",
+  "category": "卡尺测量",
+  "tier": "purejs",
+  "iconic_in": [
+    {
+      "name": "image",
+      "type": "Image",
+      "required": true
+    }
+  ],
+  "iconic_out": [
+    {
+      "name": "contour",
+      "type": "Contour"
+    }
+  ],
+  "control_in": [
+    {
+      "name": "center_row",
+      "label": "初始圆心行",
+      "type": "float",
+      "min": 0,
+      "max": 8192,
+      "step": 1,
+      "default": 256.0,
+      "unit": "px"
+    },
+    {
+      "name": "center_col",
+      "label": "初始圆心列",
+      "type": "float",
+      "min": 0,
+      "max": 8192,
+      "step": 1,
+      "default": 256.0,
+      "unit": "px"
+    },
+    {
+      "name": "radius",
+      "label": "初始半径",
+      "type": "float",
+      "min": 0.1,
+      "max": 8192,
+      "step": 1,
+      "default": 100.0,
+      "unit": "px"
+    },
+    {
+      "name": "caliper_length",
+      "label": "径向卡尺长度",
+      "type": "float",
+      "min": 1,
+      "max": 1000,
+      "step": 1,
+      "default": 20.0,
+      "unit": "px"
+    },
+    {
+      "name": "caliper_num",
+      "label": "卡尺数量",
+      "type": "int",
+      "min": 4,
+      "max": 720,
+      "step": 1,
+      "default": 36
+    },
+    {
+      "name": "sigma",
+      "label": "高斯平滑σ",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "name": "threshold",
+      "label": "梯度阈值",
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "step": 0.5,
+      "default": 10.0
+    },
+    {
+      "name": "edge_mode",
+      "label": "找边模式",
+      "type": "enum",
+      "values": [
+        "gradient",
+        "threshold"
+      ],
+      "default": "gradient"
+    },
+    {
+      "name": "gray_threshold",
+      "label": "灰度阈值(threshold)",
+      "type": "float",
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": 128.0
+    },
+    {
+      "name": "polarity",
+      "label": "极性",
+      "type": "enum",
+      "values": [
+        "all",
+        "positive",
+        "negative"
+      ],
+      "default": "all"
+    },
+    {
+      "name": "select",
+      "label": "边缘选择",
+      "type": "enum",
+      "values": [
+        "nearest",
+        "strongest",
+        "first",
+        "last"
+      ],
+      "default": "nearest"
+    },
+    {
+      "name": "fit_method",
+      "label": "拟合方式",
+      "type": "enum",
+      "values": [
+        "least_squares",
+        "min_enclosing",
+        "fit_ellipse"
+      ],
+      "default": "least_squares"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "found",
+      "label": "是否找到",
+      "type": "int"
+    },
+    {
+      "name": "row",
+      "label": "圆心行",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "col",
+      "label": "圆心列",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "radius",
+      "label": "拟合半径",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "residual_rms",
+      "label": "半径残差RMS",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "point_count",
+      "label": "边缘点数",
+      "type": "int",
+      "unit": "个"
+    },
+    {
+      "name": "inlier_count",
+      "label": "内点数",
+      "type": "int",
+      "unit": "个"
+    },
+    {
+      "name": "rows",
+      "label": "边缘点行坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "cols",
+      "label": "边缘点列坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "angles",
+      "label": "卡尺角度",
+      "type": "float_list",
+      "unit": "rad"
+    }
+  ]
+}

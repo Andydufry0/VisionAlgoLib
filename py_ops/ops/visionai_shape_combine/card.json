@@ -1,0 +1,45 @@
+{
+  "id": "visionai_shape_combine",
+  "name_zh": "轮廓合并",
+  "category": "轮廓处理",
+  "tier": "purejs",
+  "iconic_in": [
+    {
+      "name": "contours1",
+      "type": "Contour",
+      "required": true
+    },
+    {
+      "name": "contours2",
+      "type": "Contour",
+      "required": true
+    }
+  ],
+  "iconic_out": [
+    {
+      "name": "contour",
+      "type": "Contour"
+    }
+  ],
+  "control_in": [],
+  "control_out": [
+    {
+      "name": "count",
+      "label": "轮廓总数",
+      "type": "int",
+      "unit": "条"
+    },
+    {
+      "name": "points1",
+      "label": "输入1点数",
+      "type": "int",
+      "unit": "个"
+    },
+    {
+      "name": "points2",
+      "label": "输入2点数",
+      "type": "int",
+      "unit": "个"
+    }
+  ]
+}

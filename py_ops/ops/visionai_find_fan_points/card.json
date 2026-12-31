@@ -1,0 +1,146 @@
+{
+  "id": "visionai_find_fan_points",
+  "name_zh": "扇形卡尺找点",
+  "category": "卡尺测量",
+  "tier": "purejs",
+  "iconic_in": [
+    {
+      "name": "image",
+      "type": "Image",
+      "required": true
+    }
+  ],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "center_row",
+      "label": "圆心行",
+      "type": "float",
+      "min": 0,
+      "max": 8192,
+      "step": 1,
+      "default": 256.0,
+      "unit": "px"
+    },
+    {
+      "name": "center_col",
+      "label": "圆心列",
+      "type": "float",
+      "min": 0,
+      "max": 8192,
+      "step": 1,
+      "default": 256.0,
+      "unit": "px"
+    },
+    {
+      "name": "inner_radius",
+      "label": "内半径",
+      "type": "float",
+      "min": 0,
+      "max": 8192,
+      "step": 1,
+      "default": 80.0,
+      "unit": "px"
+    },
+    {
+      "name": "outer_radius",
+      "label": "外半径",
+      "type": "float",
+      "min": 0.1,
+      "max": 8192,
+      "step": 1,
+      "default": 120.0,
+      "unit": "px"
+    },
+    {
+      "name": "start_angle",
+      "label": "起始角度",
+      "type": "float",
+      "min": -12.5663706,
+      "max": 12.5663706,
+      "step": 0.0174533,
+      "default": 0.0,
+      "unit": "rad"
+    },
+    {
+      "name": "end_angle",
+      "label": "结束角度",
+      "type": "float",
+      "min": -12.5663706,
+      "max": 12.5663706,
+      "step": 0.0174533,
+      "default": 6.2831853,
+      "unit": "rad"
+    },
+    {
+      "name": "caliper_num",
+      "label": "卡尺数量",
+      "type": "int",
+      "min": 1,
+      "max": 720,
+      "step": 1,
+      "default": 36
+    },
+    {
+      "name": "threshold",
+      "label": "灰度阈值",
+      "type": "float",
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": 128.0
+    },
+    {
+      "name": "polarity",
+      "label": "极性",
+      "type": "enum",
+      "values": [
+        "white_to_black",
+        "black_to_white"
+      ],
+      "default": "white_to_black"
+    },
+    {
+      "name": "scan_direction",
+      "label": "扫描方向",
+      "type": "enum",
+      "values": [
+        "inner_to_outer",
+        "outer_to_inner"
+      ],
+      "default": "inner_to_outer"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "count",
+      "label": "找到点数",
+      "type": "int",
+      "unit": "个"
+    },
+    {
+      "name": "rows",
+      "label": "点行坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "cols",
+      "label": "点列坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "angles",
+      "label": "点角度",
+      "type": "float_list",
+      "unit": "rad"
+    },
+    {
+      "name": "radii",
+      "label": "点半径",
+      "type": "float_list",
+      "unit": "px"
+    }
+  ]
+}

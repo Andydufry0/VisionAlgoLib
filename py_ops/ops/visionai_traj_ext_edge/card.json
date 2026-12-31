@@ -1,0 +1,173 @@
+{
+  "id": "visionai_traj_ext_edge",
+  "name_zh": "轨迹边缘检测",
+  "category": "轨迹检测",
+  "tier": "purejs",
+  "iconic_in": [
+    {
+      "name": "image",
+      "type": "Image",
+      "required": true
+    },
+    {
+      "name": "midline",
+      "type": "Contour",
+      "required": true
+    }
+  ],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "step",
+      "label": "采样步长",
+      "type": "int",
+      "min": 1,
+      "max": 1000,
+      "step": 1,
+      "default": 5
+    },
+    {
+      "name": "dir_size",
+      "label": "切线邻域半宽",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "default": 3
+    },
+    {
+      "name": "caliper_length",
+      "label": "法线卡尺长度",
+      "type": "float",
+      "min": 1,
+      "max": 1000,
+      "step": 1,
+      "default": 20.0,
+      "unit": "px"
+    },
+    {
+      "name": "min_dist",
+      "label": "最小边缘距离",
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "step": 0.5,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "max_dist",
+      "label": "最大边缘距离(0=不限)",
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "step": 0.5,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "closed",
+      "label": "中线闭合",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "name": "sigma",
+      "label": "高斯平滑σ",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "name": "threshold",
+      "label": "梯度阈值",
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "step": 0.5,
+      "default": 10.0
+    },
+    {
+      "name": "edge_mode",
+      "label": "找边模式",
+      "type": "enum",
+      "values": [
+        "gradient",
+        "threshold"
+      ],
+      "default": "gradient"
+    },
+    {
+      "name": "gray_threshold",
+      "label": "灰度阈值(threshold)",
+      "type": "float",
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": 128.0
+    },
+    {
+      "name": "polarity",
+      "label": "极性",
+      "type": "enum",
+      "values": [
+        "all",
+        "positive",
+        "negative"
+      ],
+      "default": "all"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "count",
+      "label": "有效边缘对数",
+      "type": "int",
+      "unit": "对"
+    },
+    {
+      "name": "rows1",
+      "label": "边缘1行坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "cols1",
+      "label": "边缘1列坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "rows2",
+      "label": "边缘2行坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "cols2",
+      "label": "边缘2列坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "mid_rows",
+      "label": "中点行坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "mid_cols",
+      "label": "中点列坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "distances",
+      "label": "双侧距离",
+      "type": "float_list",
+      "unit": "px"
+    }
+  ]
+}

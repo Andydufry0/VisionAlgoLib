@@ -1,0 +1,16 @@
+{
+  "id": "visionai_free_shape_model",
+  "name_zh": "释放形状模板",
+  "category": "形状匹配",
+  "tier": "purejs",
+  "iconic_in": [],
+  "iconic_out": [],
+  "control_in": [],
+  "control_out": [
+    {
+      "name": "released",
+      "label": "已释放(1=是)",
+      "type": "int"
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "id": "visionai_find_shape_model",
+  "name_zh": "形状模板匹配",
+  "category": "形状匹配",
+  "tier": "python_only",
+  "iconic_in": [
+    {
+      "name": "image",
+      "type": "Image",
+      "required": true
+    },
+    {
+      "name": "model",
+      "type": "ShapeModel",
+      "required": true
+    },
+    {
+      "name": "roi",
+      "type": "Region",
+      "required": false
+    }
+  ],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "angle_start",
+      "label": "起始角度",
+      "type": "float",
+      "min": -6.2831853,
+      "max": 6.2831853,
+      "step": 0.0174533,
+      "default": null,
+      "unit": "rad"
+    },
+    {
+      "name": "angle_extent",
+      "label": "角度范围",
+      "type": "float",
+      "min": 0.0,
+      "max": 12.5663706,
+      "step": 0.0174533,
+      "default": null,
+      "unit": "rad"
+    },
+    {
+      "name": "min_score",
+      "label": "最低分数",
+      "type": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "default": 0.5
+    },
+    {
+      "name": "num_matches",
+      "label": "最大匹配数",
+      "type": "int",
+      "min": 1,
+      "max": 64,
+      "default": 1
+    },
+    {
+      "name": "max_overlap",
+      "label": "最大重叠",
+      "type": "float",
+      "min": 0.0,
+      "max": 0.99,
+      "step": 0.01,
+      "default": 0.5
+    },
+    {
+      "name": "sub_pixel",
+      "label": "亚像素模式",
+      "type": "enum",
+      "values": [
+        "interpolation",
+        "least_squares",
+        "none"
+      ],
+      "default": "interpolation"
+    },
+    {
+      "name": "num_levels",
+      "label": "使用金字塔层数",
+      "type": "int",
+      "min": 0,
+      "max": 16,
+      "default": 0
+    },
+    {
+      "name": "greediness",
+      "label": "贪婪度",
+      "type": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.01,
+      "default": 0.9
+    }
+  ],
+  "control_out": [
+    {
+      "name": "count",
+      "label": "匹配数量",
+      "type": "int",
+      "unit": "个"
+    },
+    {
+      "name": "rows",
+      "label": "中心行坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "cols",
+      "label": "中心列坐标",
+      "type": "float_list",
+      "unit": "px"
+    },
+    {
+      "name": "angles",
+      "label": "匹配角度",
+      "type": "float_list",
+      "unit": "rad"
+    },
+    {
+      "name": "scores",
+      "label": "匹配分数",
+      "type": "float_list"
+    }
+  ]
+}

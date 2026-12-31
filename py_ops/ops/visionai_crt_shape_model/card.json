@@ -1,0 +1,120 @@
+{
+  "id": "visionai_crt_shape_model",
+  "name_zh": "创建形状模板",
+  "category": "形状匹配",
+  "tier": "python_only",
+  "iconic_in": [
+    {
+      "name": "tmpl",
+      "type": "Image",
+      "required": true
+    },
+    {
+      "name": "roi",
+      "type": "Region",
+      "required": false
+    }
+  ],
+  "iconic_out": [
+    {
+      "name": "model",
+      "type": "ShapeModel"
+    }
+  ],
+  "control_in": [
+    {
+      "name": "num_levels",
+      "label": "金字塔层数",
+      "type": "int",
+      "min": 0,
+      "max": 16,
+      "default": 0
+    },
+    {
+      "name": "angle_start",
+      "label": "起始角度",
+      "type": "float",
+      "min": -6.2831853,
+      "max": 6.2831853,
+      "step": 0.0174533,
+      "default": -3.141592653589793,
+      "unit": "rad"
+    },
+    {
+      "name": "angle_extent",
+      "label": "角度范围",
+      "type": "float",
+      "min": 0.0,
+      "max": 12.5663706,
+      "step": 0.0174533,
+      "default": 6.283185307179586,
+      "unit": "rad"
+    },
+    {
+      "name": "angle_step",
+      "label": "角度步长",
+      "type": "float",
+      "min": 0.0,
+      "max": 1.5707963,
+      "step": 0.0174533,
+      "default": 0.0,
+      "unit": "rad"
+    },
+    {
+      "name": "optimization",
+      "label": "优化档位",
+      "type": "enum",
+      "values": [
+        "auto",
+        "none",
+        "point_reduction_low",
+        "point_reduction_medium",
+        "point_reduction_high"
+      ],
+      "default": "auto"
+    },
+    {
+      "name": "metric",
+      "label": "匹配度量",
+      "type": "enum",
+      "values": [
+        "use_polarity"
+      ],
+      "default": "use_polarity"
+    },
+    {
+      "name": "min_contrast",
+      "label": "最小对比度",
+      "type": "int",
+      "min": 0,
+      "max": 255,
+      "default": 40
+    }
+  ],
+  "control_out": [
+    {
+      "name": "num_levels",
+      "label": "金字塔层数",
+      "type": "int",
+      "unit": "层"
+    },
+    {
+      "name": "num_points",
+      "label": "最细层边缘点数",
+      "type": "int",
+      "unit": "点"
+    },
+    {
+      "name": "tmpl_width",
+      "label": "模板宽度",
+      "type": "int",
+      "unit": "px"
+    },
+    {
+      "name": "tmpl_height",
+      "label": "模板高度",
+      "type": "int",
+      "unit": "px"
+    }
+  ]
+}

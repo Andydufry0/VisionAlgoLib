@@ -1,0 +1,89 @@
+{
+  "id": "visionai_crt_cal_rrect",
+  "name_zh": "生成旋转矩形卡尺",
+  "category": "卡尺测量",
+  "tier": "purejs",
+  "iconic_in": [],
+  "iconic_out": [
+    {
+      "name": "caliper",
+      "type": "Caliper"
+    }
+  ],
+  "control_in": [
+    {
+      "name": "row",
+      "label": "中心行",
+      "type": "float",
+      "min": -1000000.0,
+      "max": 1000000.0,
+      "step": 1,
+      "default": 100.0
+    },
+    {
+      "name": "col",
+      "label": "中心列",
+      "type": "float",
+      "min": -1000000.0,
+      "max": 1000000.0,
+      "step": 1,
+      "default": 100.0
+    },
+    {
+      "name": "phi",
+      "label": "主轴角(rad)",
+      "type": "float",
+      "min": -6.2832,
+      "max": 6.2832,
+      "step": 0.01,
+      "default": 0.0
+    },
+    {
+      "name": "length1",
+      "label": "主轴半长",
+      "type": "float",
+      "min": 0,
+      "max": 100000,
+      "step": 1,
+      "default": 20.0
+    },
+    {
+      "name": "length2",
+      "label": "垂直半宽",
+      "type": "float",
+      "min": 0,
+      "max": 100000,
+      "step": 1,
+      "default": 5.0
+    },
+    {
+      "name": "width",
+      "label": "目标图像宽",
+      "type": "int",
+      "min": 1,
+      "max": 100000,
+      "step": 1,
+      "default": 640
+    },
+    {
+      "name": "height",
+      "label": "目标图像高",
+      "type": "int",
+      "min": 1,
+      "max": 100000,
+      "step": 1,
+      "default": 480
+    },
+    {
+      "name": "interpolation",
+      "label": "插值方式",
+      "type": "enum",
+      "values": [
+        "nearest_neighbor",
+        "bilinear"
+      ],
+      "default": "bilinear"
+    }
+  ],
+  "control_out": []
+}

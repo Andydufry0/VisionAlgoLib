@@ -1,0 +1,80 @@
+{
+  "id": "visionai_geo_dist_pc",
+  "name_zh": "点圆距离",
+  "category": "几何测量",
+  "tier": "purejs",
+  "iconic_in": [],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "row",
+      "label": "点行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "col",
+      "label": "点列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "circle_row",
+      "label": "圆心行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "circle_col",
+      "label": "圆心列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "circle_radius",
+      "label": "圆半径",
+      "type": "float",
+      "min": 0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 50.0,
+      "unit": "px"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "distance",
+      "label": "点到圆心距离",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "edge_distance",
+      "label": "点到圆周距离",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "angle",
+      "label": "相对圆心方位角",
+      "type": "float",
+      "unit": "rad"
+    }
+  ]
+}

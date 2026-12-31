@@ -1,0 +1,82 @@
+{
+  "id": "visionai_crt_midline",
+  "name_zh": "轨迹中线提取",
+  "category": "轨迹检测",
+  "tier": "purejs",
+  "iconic_in": [
+    {
+      "name": "image",
+      "type": "Image",
+      "required": true
+    },
+    {
+      "name": "roi",
+      "type": "Region",
+      "required": false
+    }
+  ],
+  "iconic_out": [
+    {
+      "name": "contour",
+      "type": "Contour"
+    }
+  ],
+  "control_in": [
+    {
+      "name": "threshold",
+      "label": "二值阈值",
+      "type": "float",
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": 128.0
+    },
+    {
+      "name": "mode",
+      "label": "前景模式",
+      "type": "enum",
+      "values": [
+        "bright",
+        "dark"
+      ],
+      "default": "bright"
+    },
+    {
+      "name": "min_points",
+      "label": "最少骨架点数",
+      "type": "int",
+      "min": 2,
+      "max": 10000,
+      "step": 1,
+      "default": 10
+    },
+    {
+      "name": "max_iters",
+      "label": "最大细化迭代",
+      "type": "int",
+      "min": 1,
+      "max": 500,
+      "step": 1,
+      "default": 100
+    }
+  ],
+  "control_out": [
+    {
+      "name": "contour_count",
+      "label": "中线数量",
+      "type": "int",
+      "unit": "条"
+    },
+    {
+      "name": "point_count",
+      "label": "总点数",
+      "type": "int",
+      "unit": "个"
+    },
+    {
+      "name": "closed",
+      "label": "第一条是否闭合",
+      "type": "int"
+    }
+  ]
+}

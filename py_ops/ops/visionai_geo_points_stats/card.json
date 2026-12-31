@@ -1,0 +1,54 @@
+{
+  "id": "visionai_geo_points_stats",
+  "name_zh": "点集统计",
+  "category": "几何测量",
+  "tier": "purejs",
+  "iconic_in": [
+    {
+      "name": "points",
+      "type": "Contour",
+      "required": true
+    }
+  ],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "mode",
+      "label": "统计方式",
+      "type": "enum",
+      "values": [
+        "average",
+        "far_left",
+        "far_right",
+        "far_top",
+        "far_bottom"
+      ],
+      "default": "average"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "row",
+      "label": "结果行",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "col",
+      "label": "结果列",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "index",
+      "label": "点索引",
+      "type": "int"
+    },
+    {
+      "name": "count",
+      "label": "点数",
+      "type": "int",
+      "unit": "个"
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "id": "visionai_geo_line_intersect",
+  "name_zh": "两线交点",
+  "category": "几何测量",
+  "tier": "purejs",
+  "iconic_in": [],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "line1_row1",
+      "label": "线1点1行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "line1_col1",
+      "label": "线1点1列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "line1_row2",
+      "label": "线1点2行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "line1_col2",
+      "label": "线1点2列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 10.0,
+      "unit": "px"
+    },
+    {
+      "name": "line2_row1",
+      "label": "线2点1行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "line2_col1",
+      "label": "线2点1列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "line2_row2",
+      "label": "线2点2行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 10.0,
+      "unit": "px"
+    },
+    {
+      "name": "line2_col2",
+      "label": "线2点2列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "row",
+      "label": "交点行",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "col",
+      "label": "交点列",
+      "type": "float",
+      "unit": "px"
+    }
+  ]
+}

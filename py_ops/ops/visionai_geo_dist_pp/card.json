@@ -1,0 +1,76 @@
+{
+  "id": "visionai_geo_dist_pp",
+  "name_zh": "点点距离",
+  "category": "几何测量",
+  "tier": "purejs",
+  "iconic_in": [],
+  "iconic_out": [],
+  "control_in": [
+    {
+      "name": "row1",
+      "label": "点1行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "col1",
+      "label": "点1列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "row2",
+      "label": "点2行",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    },
+    {
+      "name": "col2",
+      "label": "点2列",
+      "type": "float",
+      "min": -10000000.0,
+      "max": 10000000.0,
+      "step": 1,
+      "default": 0.0,
+      "unit": "px"
+    }
+  ],
+  "control_out": [
+    {
+      "name": "distance",
+      "label": "距离",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "dr",
+      "label": "行差",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "dc",
+      "label": "列差",
+      "type": "float",
+      "unit": "px"
+    },
+    {
+      "name": "angle",
+      "label": "方位角",
+      "type": "float",
+      "unit": "rad"
+    }
+  ]
+}
